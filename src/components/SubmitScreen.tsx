@@ -392,7 +392,6 @@ export default function SubmitScreen() {
 
     setIsSummarizing(true);
     setTestSummary(null);
-    setSummaryProgress({ status: "summarizing" });
 
     try {
       // Determine the actual content type and convert if needed

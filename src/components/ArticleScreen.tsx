@@ -296,7 +296,6 @@ export default function ArticleScreen(_props: Props) {
     }
 
     setIsSummarizing(true);
-    setSummaryProgress({ status: "summarizing" });
 
     const settings = buildSummarySettings();
 
