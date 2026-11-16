@@ -3,6 +3,7 @@
     "notFoundMessage": "La página que buscas no existe.",
     "currentUrl": "URL actual: {{url}}",
     "goBack": "Volver",
+    "summaryStep": "Generando resumen (paso {{pass}} de {{total}})...",
     "startOver": "Empezar de nuevo",
     "tryAgain": "Reintentar",
     "home": "Inicio",

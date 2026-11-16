@@ -151,7 +151,7 @@ export default function ArticleScreen(_props: Props) {
     humanist: t("article.fontFamilyHumanist"),
     mono: t("article.fontFamilyMono"),
   };
-  const [_summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
+  const [summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
 
   const [html, setHtml] = useState("");
@@ -1435,7 +1435,9 @@ export default function ArticleScreen(_props: Props) {
             <Box sx={{ mb: 2, display: "flex", alignItems: "center", gap: 2 }}>
               <CircularProgress size={20} />
               <Typography variant="body2" color="text.secondary">
-                {t("article.generatingSummary")}
+                {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
+                  ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
+                  : t("article.generatingSummary")}
               </Typography>
             </Box>
           )}

@@ -123,38 +123,47 @@ describe("pickDefaultModel", () => {
   });
 });
 
+// A paragraph of roughly `chars` characters ("Sentence about <tag>." repeated),
+// tagged so tests can tell where in the source a piece of text came from.
+function paragraph(tag: string, chars: number): string {
+  const sentence = `Sentence about ${tag}. `;
+  return sentence.repeat(Math.ceil(chars / sentence.length)).trim();
+}
+
 describe("summarizeText", () => {
   const ENDPOINT = "https://x/v1/chat/completions";
 
-  // Fake chat endpoint: records every prompt and answers each call with
-  // "reply N" (1-based), so tests can see which call produced the result.
-  function mockChat() {
+  // Fake chat endpoint: records every prompt and answers call N (1-based) with
+  // reply(N) — "reply N" by default — so tests can see which call produced what.
+  function mockChat(reply: (n: number) => string = (n) => `reply ${n}`) {
     const prompts: string[] = [];
     global.fetch = jest.fn(async (_url: unknown, init?: { body?: string }) => {
       const body = JSON.parse(init?.body ?? "{}");
       prompts.push(body.messages[0].content);
+      const content = reply(prompts.length);
       return {
         ok: true,
         status: 200,
         statusText: "OK",
-        json: async () => ({ choices: [{ message: { content: `reply ${prompts.length}` } }] }),
+        json: async () => ({ choices: [{ message: { content } }] }),
       };
     }) as unknown as typeof fetch;
     return prompts;
   }
 
-  // A paragraph of roughly `chars` characters, tagged so tests can tell where
-  // in the source a prompt's text came from.
-  function paragraph(tag: string, chars: number): string {
-    const sentence = `Sentence about ${tag}. `;
-    return sentence.repeat(Math.ceil(chars / sentence.length)).trim();
-  }
-
   const summarize = (
     text: string,
     settings: SummarySettings = DEFAULT_SUMMARY_SETTINGS,
-    onProgress?: (p: SummarizationProgress) => void,
+    onProgress?: (p: SummarizationProgress) => void
   ) => summarizeText(text, settings, "custom", "", "m", onProgress, ENDPOINT);
+
+  // ~18k chars: over the single-pass limit, three 9k-char chunks.
+  const longText = () =>
+    [paragraph("alpha", 6000), paragraph("middle", 6000), paragraph("omega", 6000)].join("\n\n");
+
+  // ~200k chars: far past the chunk cap.
+  const hugeText = () =>
+    Array.from({ length: 40 }, (_, i) => paragraph(`p${i}`, 5000)).join("\n\n");
 
   it("summarizes short text in a single call containing the whole text", async () => {
     const prompts = mockChat();
@@ -169,13 +178,8 @@ describe("summarizeText", () => {
 
   it("summarizes long text across its full length, then combines the parts", async () => {
     const prompts = mockChat();
-    const text = [
-      paragraph("alpha", 6000),
-      paragraph("middle", 6000),
-      paragraph("omega", 6000),
-    ].join("\n\n");
 
-    const summary = await summarize(text);
+    const summary = await summarize(longText());
 
     // Every part of the source reaches the model, including the tail that the
     // old 12k-char truncation dropped.
@@ -189,9 +193,6 @@ describe("summarizeText", () => {
     mapPrompts.forEach((_, i) => expect(reducePrompt).toContain(`reply ${i + 1}`));
     expect(summary).toBe(`reply ${prompts.length}`);
   });
-
-  const longText = () =>
-    [paragraph("alpha", 6000), paragraph("middle", 6000), paragraph("omega", 6000)].join("\n\n");
 
   it("applies tone/focus/format to the combined summary and focus to each part", async () => {
     const prompts = mockChat();
@@ -259,14 +260,33 @@ describe("summarizeText", () => {
 
   it("caps the number of calls for very large input", async () => {
     const prompts = mockChat();
-    const huge = Array.from({ length: 40 }, (_, i) => paragraph(`p${i}`, 5000)).join("\n\n");
 
-    await summarize(huge);
+    await summarize(hugeText());
 
     // 8 parts + 1 combine, however long the input.
     expect(prompts).toHaveLength(9);
     // The combine step is told the source was cut short, so the summary can say so.
     expect(prompts[8]).toMatch(/only the first part of the text/i);
+  });
+
+  it("tells a custom prompt's combine step when the text was cut short", async () => {
+    const prompts = mockChat();
+
+    await summarize(hugeText(), { ...DEFAULT_SUMMARY_SETTINGS, customPrompt: "Sum: {text}" });
+
+    expect(prompts[8].startsWith("Sum: ")).toBe(true);
+    expect(prompts[8]).toMatch(/only the first part of the text/i);
+  });
+
+  it("keeps the combine prompt within the single-pass budget when parts run long", async () => {
+    // A model that ignores the per-part word limit and rambles.
+    const prompts = mockChat((n) => `part ${n} `.repeat(3000));
+
+    await summarize(hugeText());
+
+    expect(prompts).toHaveLength(9);
+    expect(prompts[8].length).toBeLessThan(13000);
+    for (let n = 1; n <= 8; n++) expect(prompts[8]).toContain(`part ${n} `);
   });
 
   it("rejects empty or whitespace-only text without calling the provider", async () => {
@@ -279,11 +299,6 @@ describe("summarizeText", () => {
 });
 
 describe("chunkText", () => {
-  const para = (tag: string, chars: number) => {
-    const sentence = `Words of ${tag}. `;
-    return sentence.repeat(Math.ceil(chars / sentence.length)).trim();
-  };
-
   it("returns no chunks for empty or whitespace-only text", () => {
     expect(chunkText("", 100, 10)).toEqual([]);
     expect(chunkText(" \n\n\t ", 100, 10)).toEqual([]);
@@ -296,8 +311,8 @@ describe("chunkText", () => {
   });
 
   it("breaks between paragraphs, never inside one that fits", () => {
-    const paras = ["a", "b", "c", "d"].map((t) => para(t, 40));
-    const chunks = chunkText(paras.join("\n\n"), 100, 0);
+    const paras = ["a", "b", "c", "d"].map((t) => paragraph(t, 40)); // 53 chars each
+    const chunks = chunkText(paras.join("\n\n"), 110, 0);
 
     expect(chunks).toEqual([`${paras[0]}\n\n${paras[1]}`, `${paras[2]}\n\n${paras[3]}`]);
   });
@@ -314,26 +329,34 @@ describe("chunkText", () => {
     expect(chunks).toEqual(["aaaa bbbb", "cccc dddd", "eeee"]);
   });
 
-  it("repeats the previous chunk's tail at the start of the next", () => {
-    const paras = ["a", "b", "c"].map((t) => para(t, 30));
+  it("repeats the previous chunk's last paragraph when it fits the overlap", () => {
+    const paras = ["a", "b", "c"].map((t) => paragraph(t, 30)); // 35 chars each
     const chunks = chunkText(paras.join("\n\n"), 75, 35);
+
+    expect(chunks).toEqual([`${paras[0]}\n\n${paras[1]}`, `${paras[1]}\n\n${paras[2]}`]);
+  });
+
+  it("repeats the end of a paragraph too long to overlap whole", () => {
+    const paras = ["a", "b", "c"].map((t) => paragraph(t, 40)); // 53 chars each
+    const chunks = chunkText(paras.join("\n\n"), 110, 20);
 
     expect(chunks).toEqual([
       `${paras[0]}\n\n${paras[1]}`,
-      `${paras[1]}\n\n${paras[2]}`,
+      // Up to 20 chars of b's end, starting on a word boundary.
+      `b. Sentence about b.\n\n${paras[2]}`,
     ]);
   });
 
   it("keeps every chunk within the limit and loses no text", () => {
-    const text = Array.from({ length: 30 }, (_, i) => para(`t${i}`, 50 + ((i * 37) % 300))).join(
-      "\n\n",
-    );
+    const text = Array.from({ length: 30 }, (_, i) =>
+      paragraph(`t${i}`, 50 + ((i * 37) % 300))
+    ).join("\n\n");
     const chunks = chunkText(text, 400, 80);
 
     for (const c of chunks) expect(c.length).toBeLessThanOrEqual(400);
     for (let i = 0; i < 30; i++) {
-      expect(chunks.some((c) => c.includes(`Words of t${i}.`))).toBe(true);
+      expect(chunks.some((c) => c.includes(`Sentence about t${i}.`))).toBe(true);
     }
-    expect(chunks[chunks.length - 1]).toContain("Words of t29.");
+    expect(chunks[chunks.length - 1]).toContain("Sentence about t29.");
   });
 });

@@ -175,8 +175,11 @@ export function buildPrompt(text: string, settings: SummarySettings): string {
   return `${parts.join(" ")}\n\nText:\n${text}\n\nSummary:`;
 }
 
-// A replacer function, not a string: a replacement string would interpret `$&`,
-// `$1`, ... appearing in the article text as substitution patterns.
+/**
+ * Insert text into a custom prompt's {text} placeholder. Uses a replacer
+ * function, not a string, which would interpret `$&`, `$1`, ... in the article
+ * text as substitution patterns.
+ */
 function applyCustomPrompt(customPrompt: string, text: string): string {
   return customPrompt.replace("{text}", () => text);
 }
@@ -231,20 +234,27 @@ function styleInstructions(settings: SummarySettings): string[] {
 // endpoint, whatever its context window, as long as it fits ~12k chars.
 
 /** Longest text summarized in a single call (~3,000 tokens of English). */
-export const SINGLE_PASS_MAX_CHARS = 12000;
+const SINGLE_PASS_MAX_CHARS = 12000;
 /** Largest chunk sent in one map call. */
-export const CHUNK_MAX_CHARS = 9000;
+const CHUNK_MAX_CHARS = 9000;
 /** Text repeated from the end of one chunk at the start of the next, for context. */
-export const CHUNK_OVERLAP_CHARS = 400;
+const CHUNK_OVERLAP_CHARS = 400;
 /**
  * Cap on map calls, so a huge input can't fan out without bound: at most
  * MAX_CHUNKS + 1 calls per summary (~70k chars, ~12k words, of source).
  */
-export const MAX_CHUNKS = 8;
-/** Per-part word ceiling, keeping the combine prompt within the single-pass budget. */
-const PART_SUMMARY_MAX_WORDS = 250;
+const MAX_CHUNKS = 8;
+/** Per-part word target given to the model (~1,200 chars). */
+const PART_SUMMARY_MAX_WORDS = 200;
+/**
+ * Hard per-part limit, enforced by clipping, for models that ignore the word
+ * target: MAX_CHUNKS of these keep the combine prompt within the single-pass
+ * budget.
+ */
+const PART_SUMMARY_MAX_CHARS = 1400;
 
-type Piece = { text: string; sep: string };
+/** A run of source text, and the whitespace that joins it to the run before. */
+type Piece = { text: string; separatorBefore: string };
 
 /** Split an over-long run of text at whitespace (or hard, if there is none). */
 function hardSplit(text: string, maxChars: number): string[] {
@@ -262,8 +272,8 @@ function hardSplit(text: string, maxChars: number): string[] {
 
 /**
  * Break text into pieces no longer than maxChars: whole paragraphs where they
- * fit, else sentences, else whitespace-split runs. `sep` is what joins a piece
- * to the one before it, so paragraph breaks survive reassembly.
+ * fit, else sentences, else whitespace-split runs. Paragraph breaks survive
+ * reassembly via each piece's separatorBefore.
  */
 function toPieces(text: string, maxChars: number): Piece[] {
   const pieces: Piece[] = [];
@@ -271,14 +281,14 @@ function toPieces(text: string, maxChars: number): Piece[] {
     const para = raw.trim();
     if (!para) continue;
     if (para.length <= maxChars) {
-      pieces.push({ text: para, sep: "\n\n" });
+      pieces.push({ text: para, separatorBefore: "\n\n" });
       continue;
     }
-    let sep = "\n\n";
+    let separatorBefore = "\n\n";
     for (const sentence of para.split(/(?<=[.!?…])\s+/)) {
       for (const part of hardSplit(sentence, maxChars)) {
-        pieces.push({ text: part, sep });
-        sep = " ";
+        pieces.push({ text: part, separatorBefore });
+        separatorBefore = " ";
       }
     }
   }
@@ -286,13 +296,49 @@ function toPieces(text: string, maxChars: number): Piece[] {
 }
 
 function joinPieces(pieces: Piece[]): string {
-  return pieces.map((p, i) => (i === 0 ? p.text : p.sep + p.text)).join("");
+  return pieces.map((p, i) => (i === 0 ? p.text : p.separatorBefore + p.text)).join("");
+}
+
+/** The last maxChars (at most) of text, starting on a word boundary. */
+function textTail(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const start = text.length - maxChars;
+  if (/\s/.test(text[start - 1])) return text.slice(start);
+  const nextSpace = text.slice(start).search(/\s/);
+  return nextSpace === -1 ? "" : text.slice(start + nextSpace).trim();
+}
+
+/** Clip text to maxChars at a word boundary, marking the cut. */
+function clipText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const cut = text.lastIndexOf(" ", maxChars - 1);
+  return `${text.slice(0, cut > 0 ? cut : maxChars - 1).trimEnd()}…`;
+}
+
+/**
+ * The pieces to repeat at the start of the next chunk: as many whole trailing
+ * pieces as fit in overlapChars, or else the end of the last piece. Never the
+ * whole previous chunk.
+ */
+function overlapPieces(previous: Piece[], overlapChars: number): Piece[] {
+  const tail: Piece[] = [];
+  for (let i = previous.length - 1; i > 0; i--) {
+    if (joinPieces([previous[i], ...tail]).length > overlapChars) break;
+    tail.unshift(previous[i]);
+  }
+  if (tail.length > 0) return tail;
+
+  const last = previous[previous.length - 1];
+  const fragment = textTail(last.text, overlapChars);
+  return fragment && fragment !== last.text
+    ? [{ text: fragment, separatorBefore: last.separatorBefore }]
+    : [];
 }
 
 /**
  * Split text into chunks of at most maxChars, breaking on paragraph, then
  * sentence, then word boundaries. Each chunk after the first starts with up to
- * overlapChars of trailing whole pieces from the previous chunk. Empty or
+ * overlapChars of the previous chunk's end, for context. Empty or
  * whitespace-only text yields no chunks.
  */
 export function chunkText(text: string, maxChars: number, overlapChars: number): string[] {
@@ -302,15 +348,12 @@ export function chunkText(text: string, maxChars: number, overlapChars: number):
   for (const piece of toPieces(text, maxChars)) {
     if (current.length > 0 && joinPieces([...current, piece]).length > maxChars) {
       chunks.push(joinPieces(current));
-      // Carry the previous chunk's tail over, trimmed so the next chunk still
-      // fits alongside the new piece.
-      const tail: Piece[] = [];
-      for (let i = current.length - 1; i > 0; i--) {
-        if (joinPieces([current[i], ...tail]).length > overlapChars) break;
-        tail.unshift(current[i]);
+      const overlap = overlapChars > 0 ? overlapPieces(current, overlapChars) : [];
+      // Drop overlap, oldest first, until the new piece still fits beside it.
+      while (overlap.length > 0 && joinPieces([...overlap, piece]).length > maxChars) {
+        overlap.shift();
       }
-      while (tail.length > 0 && joinPieces([...tail, piece]).length > maxChars) tail.shift();
-      current = tail;
+      current = overlap;
     }
     current.push(piece);
   }
@@ -319,7 +362,12 @@ export function chunkText(text: string, maxChars: number, overlapChars: number):
 }
 
 /** Map step: summarize one part of a longer text, to be combined later. */
-function buildPartPrompt(chunk: string, index: number, total: number, settings: SummarySettings): string {
+function buildPartPrompt(
+  chunk: string,
+  index: number,
+  total: number,
+  settings: SummarySettings
+): string {
   const parts = [
     `The following is part ${index + 1} of ${total} of a longer text.`,
     "Summarize this part so it can later be combined with summaries of the other parts.",
@@ -330,6 +378,11 @@ function buildPartPrompt(chunk: string, index: number, total: number, settings: 
   return `${parts.join(" ")}\n\nText:\n${chunk}\n\nSummary of part ${index + 1}:`;
 }
 
+// Past MAX_CHUNKS the rest of the text is never read; say so rather than pass
+// a partial summary off as complete.
+const TRUNCATED_NOTE =
+  "The text was too long to read in full: these cover only the first part of the text. End by noting briefly that the summary covers only the beginning.";
+
 /**
  * Reduce step: combine the part summaries into one summary, applying the
  * user's settings (or their custom prompt, with {text} as the part summaries).
@@ -339,18 +392,17 @@ function buildCombinePrompt(
   settings: SummarySettings,
   truncated: boolean
 ): string {
-  const combined = partSummaries.map((s, i) => `Part ${i + 1}:\n${s}`).join("\n\n");
+  const combined = partSummaries
+    .map((s, i) => `Part ${i + 1}:\n${clipText(s, PART_SUMMARY_MAX_CHARS)}`)
+    .join("\n\n");
   if (settings.customPrompt.trim()) {
-    return applyCustomPrompt(settings.customPrompt, combined);
+    const prompt = applyCustomPrompt(settings.customPrompt, combined);
+    return truncated ? `${prompt}\n\n(${TRUNCATED_NOTE})` : prompt;
   }
   const parts = [
     "The following are summaries of consecutive parts of one longer text, in order.",
     "Combine them into a single summary of the whole text. Do not refer to the parts.",
-    // Past MAX_CHUNKS the rest of the text is never read; say so rather than
-    // passing off a partial summary as complete.
-    truncated
-      ? "The text was too long to read in full: these cover only the first part of the text. End by noting briefly that the summary covers only the beginning."
-      : "",
+    truncated ? TRUNCATED_NOTE : "",
     ...styleInstructions(settings),
   ].filter(Boolean);
   return `${parts.join(" ")}\n\nPart summaries:\n${combined}\n\nSummary:`;
@@ -440,13 +492,13 @@ export async function summarizeText(
   }
 
   const endpoint = resolveEndpoint(provider, baseUrl);
-  const complete = (prompt: string) =>
+  const askModel = (prompt: string) =>
     callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
 
   let summary: string;
   if (source.length <= SINGLE_PASS_MAX_CHARS) {
     onProgress?.({ status: "summarizing", pass: 1, totalPasses: 1 });
-    summary = await complete(buildPrompt(source, settings));
+    summary = await askModel(buildPrompt(source, settings));
   } else {
     const allChunks = chunkText(source, CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS);
     const chunks = allChunks.slice(0, MAX_CHUNKS);
@@ -461,10 +513,10 @@ export async function summarizeText(
     const partSummaries: string[] = [];
     for (const [i, chunk] of chunks.entries()) {
       onProgress?.({ status: "summarizing", pass: i + 1, totalPasses });
-      partSummaries.push(await complete(buildPartPrompt(chunk, i, chunks.length, settings)));
+      partSummaries.push(await askModel(buildPartPrompt(chunk, i, chunks.length, settings)));
     }
     onProgress?.({ status: "summarizing", pass: totalPasses, totalPasses });
-    summary = await complete(buildCombinePrompt(partSummaries, settings, truncated));
+    summary = await askModel(buildCombinePrompt(partSummaries, settings, truncated));
   }
 
   onProgress?.({ status: "ready" });

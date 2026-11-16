@@ -73,7 +73,7 @@ export default function SubmitScreen() {
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
   const [testSummary, setTestSummary] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [_summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
+  const [summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
   const [showPreview, setShowPreview] = useState(true);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
 
@@ -757,7 +757,9 @@ export default function SubmitScreen() {
         {isSummarizing && (
           <Box sx={{ mt: 2 }}>
             <Typography variant="body2" color="text.secondary" gutterBottom>
-              {t("submit.generatingSummary")}
+              {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
+                ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
+                : t("submit.generatingSummary")}
             </Typography>
             <LinearProgress />
           </Box>

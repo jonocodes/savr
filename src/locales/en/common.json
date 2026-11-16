@@ -3,6 +3,7 @@
     "notFoundMessage": "The page you are looking for does not exist.",
     "currentUrl": "Current URL: {{url}}",
     "goBack": "Go back",
+    "summaryStep": "Generating summary (step {{pass}} of {{total}})...",
     "startOver": "Start Over",
     "tryAgain": "Try Again",
     "home": "Home",
