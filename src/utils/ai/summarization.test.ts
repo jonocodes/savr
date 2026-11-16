@@ -1,5 +1,7 @@
 import {
+  buildSummaryMeta,
   chunkText,
+  coveragePercent,
   DEFAULT_SUMMARY_SETTINGS,
   fetchAvailableModels,
   pickDefaultModel,
@@ -169,7 +171,7 @@ describe("summarizeText", () => {
     const prompts = mockChat();
     const text = [paragraph("alpha", 2000), paragraph("omega", 2000)].join("\n\n");
 
-    const summary = await summarize(text);
+    const { summary } = await summarize(text);
 
     expect(summary).toBe("reply 1");
     expect(prompts).toHaveLength(1);
@@ -179,7 +181,7 @@ describe("summarizeText", () => {
   it("summarizes long text across its full length, then combines the parts", async () => {
     const prompts = mockChat();
 
-    const summary = await summarize(longText());
+    const { summary } = await summarize(longText());
 
     // Every part of the source reaches the model, including the tail that the
     // old 12k-char truncation dropped.
@@ -258,24 +260,25 @@ describe("summarizeText", () => {
     ]);
   });
 
-  it("caps the number of calls for very large input", async () => {
+  it("caps the number of calls for very large input and reports partial coverage", async () => {
     const prompts = mockChat();
 
-    await summarize(hugeText());
+    // 40 paragraphs of ~5k chars, one per chunk; only the first 8 are read.
+    const { coverage } = await summarize(hugeText());
 
     // 8 parts + 1 combine, however long the input.
     expect(prompts).toHaveLength(9);
-    // The combine step is told the source was cut short, so the summary can say so.
-    expect(prompts[8]).toMatch(/only the first part of the text/i);
+    expect(prompts.some((p) => p.includes("Sentence about p7."))).toBe(true);
+    expect(prompts.some((p) => p.includes("Sentence about p8."))).toBe(false);
+    // So the caller can tell the user the summary covers only ~8/40 of the text.
+    expect(coverage).toBeCloseTo(0.2, 2);
   });
 
-  it("tells a custom prompt's combine step when the text was cut short", async () => {
-    const prompts = mockChat();
+  it("reports full coverage whenever all of the text was read", async () => {
+    mockChat();
 
-    await summarize(hugeText(), { ...DEFAULT_SUMMARY_SETTINGS, customPrompt: "Sum: {text}" });
-
-    expect(prompts[8].startsWith("Sum: ")).toBe(true);
-    expect(prompts[8]).toMatch(/only the first part of the text/i);
+    expect((await summarize(paragraph("short", 500))).coverage).toBe(1);
+    expect((await summarize(longText())).coverage).toBe(1);
   });
 
   it("keeps the combine prompt within the single-pass budget when parts run long", async () => {
@@ -358,5 +361,34 @@ describe("chunkText", () => {
       expect(chunks.some((c) => c.includes(`Sentence about t${i}.`))).toBe(true);
     }
     expect(chunks[chunks.length - 1]).toContain("Sentence about t29.");
+  });
+});
+
+describe("coveragePercent", () => {
+  it("rounds down so partial coverage is never overstated, but is at least 1", () => {
+    expect(coveragePercent(1)).toBe(100);
+    expect(coveragePercent(0.999)).toBe(99);
+    expect(coveragePercent(0.345)).toBe(34);
+    expect(coveragePercent(0.001)).toBe(1);
+  });
+});
+
+describe("buildSummaryMeta", () => {
+  const base = { model: "m", provider: "groq", detailLevel: 3 as const };
+
+  it("records partial coverage so the summary can be flagged when viewed later", () => {
+    const meta = buildSummaryMeta({ ...base, coverage: 0.2 }, new Date("2026-01-02T03:04:05Z"));
+    expect(meta).toEqual({
+      model: "m",
+      provider: "groq",
+      generatedAt: "2026-01-02T03:04:05.000Z",
+      detailLevel: 3,
+      coverage: 0.2,
+    });
+  });
+
+  it("omits coverage when the summary covers the whole text", () => {
+    const meta = buildSummaryMeta({ ...base, coverage: 1 }, new Date("2026-01-02T03:04:05Z"));
+    expect(meta).not.toHaveProperty("coverage");
   });
 });

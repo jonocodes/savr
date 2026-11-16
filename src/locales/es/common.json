@@ -4,6 +4,7 @@
     "currentUrl": "URL actual: {{url}}",
     "goBack": "Volver",
     "summaryStep": "Generando resumen (paso {{pass}} de {{total}})...",
+    "summaryPartialCoverage": "Este resumen cubre solo el primer {{percent}}% del artículo; el resto era demasiado largo para resumirlo.",
     "startOver": "Empezar de nuevo",
     "tryAgain": "Reintentar",
     "home": "Inicio",

@@ -54,7 +54,7 @@ import {
 import { Route } from "~/routes/article.$slug";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import { db } from "~/utils/db";
-import { Article, SummaryMeta } from "../../lib/src/models";
+import { Article } from "../../lib/src/models";
 import {
   removeArticle,
   patchArticleMetadata,
@@ -91,9 +91,12 @@ import { useFailureReport } from "~/hooks/useFailureReport";
 import { normalizeUrl } from "~/utils/net/url";
 import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
+import SummaryCoverageNotice from "./SummaryCoverageNotice";
 import {
   summarizeText,
+  buildSummaryMeta,
   buildSummarySettings,
+  coveragePercent,
   getProviderConfig,
   getEffectiveSummaryModel,
   type SummarizationProgress,
@@ -302,7 +305,7 @@ export default function ArticleScreen(_props: Props) {
     try {
       // Patch only the summary fields — summarization can take long enough for
       // sync to have updated the article, so we must not overwrite other fields.
-      const summary = await summarizeText(
+      const { summary, coverage } = await summarizeText(
         articleText,
         settings,
         provider,
@@ -311,14 +314,23 @@ export default function ArticleScreen(_props: Props) {
         (progress) => setSummaryProgress(progress),
         baseUrl,
       );
-      const summaryMeta: SummaryMeta = {
+      const summaryMeta = buildSummaryMeta({
         model,
         provider,
-        generatedAt: new Date().toISOString(),
         detailLevel: settings.detailLevel,
-      };
+        coverage,
+      });
       await patchArticleMetadata(storage.client!, article.slug, { summary, summaryMeta });
-      enqueueSnackbar(successMessage);
+      // A partial summary is also flagged next to the summary itself, but say
+      // so here too: it's the moment the user is paying attention.
+      if (coverage < 1) {
+        enqueueSnackbar(
+          t("common.summaryPartialCoverage", { percent: coveragePercent(coverage) }),
+          { variant: "warning" },
+        );
+      } else {
+        enqueueSnackbar(successMessage);
+      }
     } catch (error) {
       console.error("Summarization failed:", error);
       recordLog("error", "summary", "Manual summarization failed", {
@@ -1475,6 +1487,7 @@ export default function ArticleScreen(_props: Props) {
                 },
               }}
             >
+              <SummaryCoverageNotice coverage={article.summaryMeta?.coverage} />
               <ReactMarkdown>{article.summary}</ReactMarkdown>
               {article.summaryMeta && (
                 <Typography

@@ -8,6 +8,7 @@
 // type a model name by hand (e.g. a local llama-server or a self-hosted model).
 import { getSummaryModelForProvider, getSummarySettingsFromCookie } from "../cookies";
 import { getAppLanguage } from "../../i18n";
+import type { SummaryMeta } from "../../../lib/src/models";
 
 // Provider ids are open-ended now that providers are just data, so this is a
 // plain string alias rather than a closed union.
@@ -378,33 +379,22 @@ function buildPartPrompt(
   return `${parts.join(" ")}\n\nText:\n${chunk}\n\nSummary of part ${index + 1}:`;
 }
 
-// Past MAX_CHUNKS the rest of the text is never read; say so rather than pass
-// a partial summary off as complete.
-const TRUNCATED_NOTE =
-  "The text was too long to read in full: these cover only the first part of the text. End by noting briefly that the summary covers only the beginning.";
-
 /**
  * Reduce step: combine the part summaries into one summary, applying the
  * user's settings (or their custom prompt, with {text} as the part summaries).
  */
-function buildCombinePrompt(
-  partSummaries: string[],
-  settings: SummarySettings,
-  truncated: boolean
-): string {
+function buildCombinePrompt(partSummaries: string[], settings: SummarySettings): string {
   const combined = partSummaries
     .map((s, i) => `Part ${i + 1}:\n${clipText(s, PART_SUMMARY_MAX_CHARS)}`)
     .join("\n\n");
   if (settings.customPrompt.trim()) {
-    const prompt = applyCustomPrompt(settings.customPrompt, combined);
-    return truncated ? `${prompt}\n\n(${TRUNCATED_NOTE})` : prompt;
+    return applyCustomPrompt(settings.customPrompt, combined);
   }
   const parts = [
     "The following are summaries of consecutive parts of one longer text, in order.",
     "Combine them into a single summary of the whole text. Do not refer to the parts.",
-    truncated ? TRUNCATED_NOTE : "",
     ...styleInstructions(settings),
-  ].filter(Boolean);
+  ];
   return `${parts.join(" ")}\n\nPart summaries:\n${combined}\n\nSummary:`;
 }
 
@@ -473,6 +463,47 @@ async function callChatApi(
 }
 
 /**
+ * The outcome of summarizing: the summary, and how much of the text it is
+ * based on. `coverage` is 1 when the whole text was read, and less (the
+ * fraction read, from the start) when the text was too long to read in full —
+ * callers must tell the user then, since the summary won't say so itself.
+ */
+export type SummaryResult = {
+  summary: string;
+  coverage: number;
+};
+
+/**
+ * Coverage as a whole percentage for display: rounded down, so a partial
+ * summary is never shown as covering more than it does, and at least 1.
+ */
+export function coveragePercent(coverage: number): number {
+  return Math.max(1, Math.floor(coverage * 100));
+}
+
+/**
+ * Provenance to store alongside a summary. Partial coverage is kept so the
+ * article screen can warn about it whenever the summary is shown.
+ */
+export function buildSummaryMeta(
+  {
+    model,
+    provider,
+    detailLevel,
+    coverage,
+  }: { model: string; provider: SummaryProvider; detailLevel: DetailLevel; coverage: number },
+  now: Date = new Date()
+): SummaryMeta {
+  return {
+    model,
+    provider,
+    generatedAt: now.toISOString(),
+    detailLevel,
+    ...(coverage < 1 ? { coverage } : {}),
+  };
+}
+
+/**
  * Summarize article text using an OpenAI-compatible LLM API.
  *
  * @param baseUrl Endpoint override for custom providers (ignored for built-ins).
@@ -485,7 +516,7 @@ export async function summarizeText(
   model: string,
   onProgress?: ProgressCallback,
   baseUrl?: string
-): Promise<string> {
+): Promise<SummaryResult> {
   const source = text.trim();
   if (!source) {
     throw new Error("No text to summarize");
@@ -496,17 +527,16 @@ export async function summarizeText(
     callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
 
   let summary: string;
+  let coverage = 1;
   if (source.length <= SINGLE_PASS_MAX_CHARS) {
     onProgress?.({ status: "summarizing", pass: 1, totalPasses: 1 });
     summary = await askModel(buildPrompt(source, settings));
   } else {
     const allChunks = chunkText(source, CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS);
     const chunks = allChunks.slice(0, MAX_CHUNKS);
-    const truncated = chunks.length < allChunks.length;
-    if (truncated) {
-      console.warn(
-        `Summarizing only the first ${chunks.length} of ${allChunks.length} chunks of a very long text`
-      );
+    if (chunks.length < allChunks.length) {
+      const length = (list: string[]) => list.reduce((sum, c) => sum + c.length, 0);
+      coverage = length(chunks) / length(allChunks);
     }
     const totalPasses = chunks.length + 1;
     // Sequential, not parallel: free tiers (e.g. Groq) rate-limit bursts.
@@ -516,12 +546,12 @@ export async function summarizeText(
       partSummaries.push(await askModel(buildPartPrompt(chunk, i, chunks.length, settings)));
     }
     onProgress?.({ status: "summarizing", pass: totalPasses, totalPasses });
-    summary = await askModel(buildCombinePrompt(partSummaries, settings, truncated));
+    summary = await askModel(buildCombinePrompt(partSummaries, settings));
   }
 
   onProgress?.({ status: "ready" });
 
-  return summary.trim();
+  return { summary: summary.trim(), coverage };
 }
 
 /**

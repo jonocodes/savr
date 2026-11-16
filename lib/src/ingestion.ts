@@ -29,7 +29,14 @@ import {
 } from "~/utils/net/imageSources";
 import { downloadPage, PageDownloadError, proxyPageSource, type PageSource } from "~/utils/net/pageSources";
 import { md5 } from "js-md5";
-import { summarizeText, buildSummarySettings, getEffectiveSummaryModel, type SummaryProvider } from "~/utils/ai/summarization";
+import {
+  summarizeText,
+  buildSummaryMeta,
+  buildSummarySettings,
+  coveragePercent,
+  getEffectiveSummaryModel,
+  type SummaryProvider,
+} from "~/utils/ai/summarization";
 import {
   getSummarizationEnabledFromCookie,
   getSummaryProviderFromCookie,
@@ -876,10 +883,23 @@ async function persistArticle(
       const plainText = extractTextFromHtml(content);
       if (plainText.length > 100) {
         const model = getEffectiveSummaryModel(provider);
-        const summary = await summarizeText(plainText, buildSummarySettings(), provider, apiKey, model);
+        const settings = buildSummarySettings();
+        const { summary, coverage } = await summarizeText(plainText, settings, provider, apiKey, model);
         if (summary) {
           article.summary = summary;
-          sendMessageWithLog(null, t("summaryGenerated"));
+          // Kept in summaryMeta so the article screen flags a partial summary.
+          article.summaryMeta = buildSummaryMeta({
+            model,
+            provider,
+            detailLevel: settings.detailLevel,
+            coverage,
+          });
+          sendMessageWithLog(
+            null,
+            coverage < 1
+              ? t("summaryGeneratedPartial", { percent: coveragePercent(coverage) })
+              : t("summaryGenerated")
+          );
         }
       }
     } catch (error) {
