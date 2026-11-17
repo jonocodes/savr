@@ -5,6 +5,7 @@
     "goBack": "Volver",
     "summaryStep": "Generando resumen (paso {{pass}} de {{total}})...",
     "summaryPartialCoverage": "Este resumen cubre solo el primer {{percent}}% del artículo; el resto era demasiado largo para resumirlo.",
+    "summaryCutOff": "El modelo de IA alcanzó su límite de longitud de salida al escribir este resumen, así que puede quedar cortado o incompleto.",
     "startOver": "Empezar de nuevo",
     "tryAgain": "Reintentar",
     "home": "Inicio",

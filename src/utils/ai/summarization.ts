@@ -9,6 +9,7 @@
 import { getSummaryModelForProvider, getSummarySettingsFromCookie } from "../cookies";
 import { getAppLanguage } from "../../i18n";
 import type { SummaryMeta } from "../../../lib/src/models";
+import type { TFunction } from "i18next";
 
 // Provider ids are open-ended now that providers are just data, so this is a
 // plain string alias rather than a closed union.
@@ -421,6 +422,14 @@ function stripReasoning(content: string): string {
     .trim();
 }
 
+/** A model reply, and whether the model stopped early at its output limit. */
+type ChatReply = { content: string; cutOff: boolean };
+
+// finish_reason values meaning "stopped at max_tokens": "length" is the
+// OpenAI-compatible value (OpenAI, Groq, Gemini's compat layer, llama.cpp,
+// Ollama, vLLM); "max_tokens" is used by a few proxies.
+const CUT_OFF_FINISH_REASONS = new Set(["length", "max_tokens"]);
+
 /**
  * Call any OpenAI-compatible /chat/completions endpoint. The Authorization
  * header is omitted when no key is provided so local servers that don't require
@@ -432,7 +441,7 @@ async function callChatApi(
   model: string,
   prompt: string,
   maxTokens: number
-): Promise<string> {
+): Promise<ChatReply> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
@@ -459,18 +468,25 @@ async function callChatApi(
   }
 
   const data = await res.json();
-  return stripReasoning(data.choices[0]?.message?.content || "");
+  const choice = data.choices[0];
+  return {
+    content: stripReasoning(choice?.message?.content || ""),
+    cutOff: CUT_OFF_FINISH_REASONS.has(choice?.finish_reason),
+  };
 }
 
 /**
- * The outcome of summarizing: the summary, and how much of the text it is
- * based on. `coverage` is 1 when the whole text was read, and less (the
- * fraction read, from the start) when the text was too long to read in full —
- * callers must tell the user then, since the summary won't say so itself.
+ * The outcome of summarizing, with what callers must tell the user about it,
+ * since the summary itself won't say:
+ * - `coverage`: 1 when the whole text was read, else the fraction read (from
+ *   the start) because the text was too long to read in full.
+ * - `cutOff`: the model hit its output limit on the final summary or on a part
+ *   summary, so the summary may stop mid-way or be missing content.
  */
 export type SummaryResult = {
   summary: string;
   coverage: number;
+  cutOff: boolean;
 };
 
 /**
@@ -481,9 +497,28 @@ export function coveragePercent(coverage: number): number {
   return Math.max(1, Math.floor(coverage * 100));
 }
 
+/** What a summary may be missing: the subset of SummaryMeta/SummaryResult that matters here. */
+export type SummaryCompleteness = { coverage?: number; cutOff?: boolean };
+
 /**
- * Provenance to store alongside a summary. Partial coverage is kept so the
- * article screen can warn about it whenever the summary is shown.
+ * The user-facing warnings for a summary that doesn't reflect the whole
+ * article: based on only its start (text too long to read in full), and/or cut
+ * off at the model's output limit. Empty when the summary is complete.
+ */
+export function summaryWarnings(t: TFunction, { coverage, cutOff }: SummaryCompleteness): string[] {
+  const warnings: string[] = [];
+  if (coverage !== undefined && coverage < 1) {
+    warnings.push(t("common.summaryPartialCoverage", { percent: coveragePercent(coverage) }));
+  }
+  if (cutOff) {
+    warnings.push(t("common.summaryCutOff"));
+  }
+  return warnings;
+}
+
+/**
+ * Provenance to store alongside a summary. Partial coverage and cut-off output
+ * are kept so the article screen can warn about them whenever it's shown.
  */
 export function buildSummaryMeta(
   {
@@ -491,7 +526,14 @@ export function buildSummaryMeta(
     provider,
     detailLevel,
     coverage,
-  }: { model: string; provider: SummaryProvider; detailLevel: DetailLevel; coverage: number },
+    cutOff,
+  }: {
+    model: string;
+    provider: SummaryProvider;
+    detailLevel: DetailLevel;
+    coverage: number;
+    cutOff: boolean;
+  },
   now: Date = new Date()
 ): SummaryMeta {
   return {
@@ -500,6 +542,7 @@ export function buildSummaryMeta(
     generatedAt: now.toISOString(),
     detailLevel,
     ...(coverage < 1 ? { coverage } : {}),
+    ...(cutOff ? { cutOff } : {}),
   };
 }
 
@@ -523,8 +566,12 @@ export async function summarizeText(
   }
 
   const endpoint = resolveEndpoint(provider, baseUrl);
-  const askModel = (prompt: string) =>
-    callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
+  let cutOff = false;
+  const askModel = async (prompt: string) => {
+    const reply = await callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
+    cutOff ||= reply.cutOff;
+    return reply.content;
+  };
 
   let summary: string;
   let coverage = 1;
@@ -551,7 +598,7 @@ export async function summarizeText(
 
   onProgress?.({ status: "ready" });
 
-  return { summary: summary.trim(), coverage };
+  return { summary: summary.trim(), coverage, cutOff };
 }
 
 /**

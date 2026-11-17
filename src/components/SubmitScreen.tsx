@@ -45,7 +45,7 @@ import {
 import { db } from "~/utils/db";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import ProxyHealthBanner from "./ProxyHealthBanner";
-import SummaryCoverageNotice from "./SummaryCoverageNotice";
+import SummaryWarnings from "./SummaryWarnings";
 import { useSnackbar } from "notistack";
 import { ingestHtml, ingestPdf, ingestImage } from "lib/src/ingestion";
 import { trackCapture } from "~/utils/telemetry";
@@ -782,7 +782,7 @@ export default function SubmitScreen() {
                 "& h1, & h2, & h3, & h4": { mt: 1.5, mb: 0.5, fontWeight: 600 },
               }}
             >
-              <SummaryCoverageNotice coverage={testSummary.coverage} />
+              <SummaryWarnings coverage={testSummary.coverage} cutOff={testSummary.cutOff} />
               <ReactMarkdown>{testSummary.summary}</ReactMarkdown>
             </Box>
           </Paper>

@@ -6,9 +6,11 @@ import {
   fetchAvailableModels,
   pickDefaultModel,
   summarizeText,
+  summaryWarnings,
   type SummarizationProgress,
   type SummarySettings,
 } from "./summarization";
+import type { TFunction } from "i18next";
 
 const originalFetch = global.fetch;
 
@@ -136,18 +138,21 @@ describe("summarizeText", () => {
   const ENDPOINT = "https://x/v1/chat/completions";
 
   // Fake chat endpoint: records every prompt and answers call N (1-based) with
-  // reply(N) — "reply N" by default — so tests can see which call produced what.
-  function mockChat(reply: (n: number) => string = (n) => `reply ${n}`) {
+  // reply(N) — "reply N" by default. A reply may also give a finish_reason
+  // (default "stop"; "length" means the model hit its output limit).
+  type Reply = string | { content: string; finishReason: string };
+  function mockChat(reply: (n: number) => Reply = (n) => `reply ${n}`) {
     const prompts: string[] = [];
     global.fetch = jest.fn(async (_url: unknown, init?: { body?: string }) => {
       const body = JSON.parse(init?.body ?? "{}");
       prompts.push(body.messages[0].content);
-      const content = reply(prompts.length);
+      const r = reply(prompts.length);
+      const { content, finishReason } = typeof r === "string" ? { content: r, finishReason: "stop" } : r;
       return {
         ok: true,
         status: 200,
         statusText: "OK",
-        json: async () => ({ choices: [{ message: { content } }] }),
+        json: async () => ({ choices: [{ message: { content }, finish_reason: finishReason }] }),
       };
     }) as unknown as typeof fetch;
     return prompts;
@@ -292,6 +297,30 @@ describe("summarizeText", () => {
     for (let n = 1; n <= 8; n++) expect(prompts[8]).toContain(`part ${n} `);
   });
 
+  it("flags a summary the model cut off at its output limit", async () => {
+    mockChat(() => ({ content: "The article argues that", finishReason: "length" }));
+
+    const result = await summarize(paragraph("short", 500));
+
+    expect(result).toEqual({ summary: "The article argues that", coverage: 1, cutOff: true });
+  });
+
+  it("flags the summary when any part summary was cut off", async () => {
+    // Call 2 is the second part; the combine call finishes normally.
+    mockChat((n) => (n === 2 ? { content: `reply ${n}`, finishReason: "length" } : `reply ${n}`));
+
+    const { cutOff } = await summarize(longText());
+
+    expect(cutOff).toBe(true);
+  });
+
+  it("does not flag summaries that finished normally", async () => {
+    mockChat();
+
+    expect((await summarize(paragraph("short", 500))).cutOff).toBe(false);
+    expect((await summarize(longText())).cutOff).toBe(false);
+  });
+
   it("rejects empty or whitespace-only text without calling the provider", async () => {
     const prompts = mockChat();
 
@@ -374,7 +403,7 @@ describe("coveragePercent", () => {
 });
 
 describe("buildSummaryMeta", () => {
-  const base = { model: "m", provider: "groq", detailLevel: 3 as const };
+  const base = { model: "m", provider: "groq", detailLevel: 3 as const, cutOff: false };
 
   it("records partial coverage so the summary can be flagged when viewed later", () => {
     const meta = buildSummaryMeta({ ...base, coverage: 0.2 }, new Date("2026-01-02T03:04:05Z"));
@@ -387,8 +416,42 @@ describe("buildSummaryMeta", () => {
     });
   });
 
+  it("records a cut-off summary, and omits the flag otherwise", () => {
+    const at = new Date("2026-01-02T03:04:05Z");
+    expect(buildSummaryMeta({ ...base, coverage: 1, cutOff: true }, at)).toMatchObject({
+      cutOff: true,
+    });
+    expect(buildSummaryMeta({ ...base, coverage: 1 }, at)).not.toHaveProperty("cutOff");
+  });
+
   it("omits coverage when the summary covers the whole text", () => {
     const meta = buildSummaryMeta({ ...base, coverage: 1 }, new Date("2026-01-02T03:04:05Z"));
     expect(meta).not.toHaveProperty("coverage");
+  });
+});
+
+describe("summaryWarnings", () => {
+  // Stub translator: echoes the key and its params, so tests see which
+  // warnings were chosen without depending on the English wording.
+  const t = ((key: string, params?: object) =>
+    params ? `${key} ${JSON.stringify(params)}` : key) as unknown as TFunction;
+
+  it("is empty for a complete summary, or one with no recorded completeness", () => {
+    expect(summaryWarnings(t, { coverage: 1, cutOff: false })).toEqual([]);
+    expect(summaryWarnings(t, {})).toEqual([]);
+  });
+
+  it("warns with the covered percentage when only the start was read", () => {
+    expect(summaryWarnings(t, { coverage: 0.2 })).toEqual([
+      'common.summaryPartialCoverage {"percent":20}',
+    ]);
+  });
+
+  it("warns when the model was cut off, alongside partial coverage", () => {
+    expect(summaryWarnings(t, { cutOff: true })).toEqual(["common.summaryCutOff"]);
+    expect(summaryWarnings(t, { coverage: 0.5, cutOff: true })).toEqual([
+      'common.summaryPartialCoverage {"percent":50}',
+      "common.summaryCutOff",
+    ]);
   });
 });

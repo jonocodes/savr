@@ -884,15 +884,22 @@ async function persistArticle(
       if (plainText.length > 100) {
         const model = getEffectiveSummaryModel(provider);
         const settings = buildSummarySettings();
-        const { summary, coverage } = await summarizeText(plainText, settings, provider, apiKey, model);
+        const { summary, coverage, cutOff } = await summarizeText(
+          plainText,
+          settings,
+          provider,
+          apiKey,
+          model
+        );
         if (summary) {
           article.summary = summary;
-          // Kept in summaryMeta so the article screen flags a partial summary.
+          // Kept in summaryMeta so the article screen flags an incomplete summary.
           article.summaryMeta = buildSummaryMeta({
             model,
             provider,
             detailLevel: settings.detailLevel,
             coverage,
+            cutOff,
           });
           sendMessageWithLog(
             null,
@@ -901,6 +908,7 @@ async function persistArticle(
               : t("summaryGenerated")
           );
         }
+        if (cutOff) sendMessageWithLog(null, t("summaryCutOff"));
       }
     } catch (error) {
       console.error("Failed to generate summary during ingestion:", error);

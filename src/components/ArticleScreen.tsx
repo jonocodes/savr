@@ -91,12 +91,12 @@ import { useFailureReport } from "~/hooks/useFailureReport";
 import { normalizeUrl } from "~/utils/net/url";
 import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
-import SummaryCoverageNotice from "./SummaryCoverageNotice";
+import SummaryWarnings from "./SummaryWarnings";
 import {
   summarizeText,
   buildSummaryMeta,
+  summaryWarnings,
   buildSummarySettings,
-  coveragePercent,
   getProviderConfig,
   getEffectiveSummaryModel,
   type SummarizationProgress,
@@ -305,7 +305,7 @@ export default function ArticleScreen(_props: Props) {
     try {
       // Patch only the summary fields — summarization can take long enough for
       // sync to have updated the article, so we must not overwrite other fields.
-      const { summary, coverage } = await summarizeText(
+      const { summary, coverage, cutOff } = await summarizeText(
         articleText,
         settings,
         provider,
@@ -319,15 +319,14 @@ export default function ArticleScreen(_props: Props) {
         provider,
         detailLevel: settings.detailLevel,
         coverage,
+        cutOff,
       });
       await patchArticleMetadata(storage.client!, article.slug, { summary, summaryMeta });
-      // A partial summary is also flagged next to the summary itself, but say
-      // so here too: it's the moment the user is paying attention.
-      if (coverage < 1) {
-        enqueueSnackbar(
-          t("common.summaryPartialCoverage", { percent: coveragePercent(coverage) }),
-          { variant: "warning" },
-        );
+      // An incomplete summary is also flagged next to the summary itself, but
+      // say so here too: it's the moment the user is paying attention.
+      const warnings = summaryWarnings(t, { coverage, cutOff });
+      if (warnings.length > 0) {
+        enqueueSnackbar(warnings.join(" "), { variant: "warning" });
       } else {
         enqueueSnackbar(successMessage);
       }
@@ -1487,7 +1486,7 @@ export default function ArticleScreen(_props: Props) {
                 },
               }}
             >
-              <SummaryCoverageNotice coverage={article.summaryMeta?.coverage} />
+              <SummaryWarnings {...article.summaryMeta} />
               <ReactMarkdown>{article.summary}</ReactMarkdown>
               {article.summaryMeta && (
                 <Typography
