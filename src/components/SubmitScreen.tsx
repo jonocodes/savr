@@ -518,7 +518,7 @@ export default function SubmitScreen() {
         {/* Binary file upload progress (PDF, images) */}
         {ingestStatus && uploadedFileName && (
           <Box sx={{ mb: 2 }}>
-            <Typography variant="body2" color="text.secondary" gutterBottom>
+            <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
               {t("submit.uploadStatusLine", { status: ingestStatus, file: uploadedFileName })}
             </Typography>
             <LinearProgress variant="determinate" value={ingestPercent} />
@@ -596,7 +596,7 @@ export default function SubmitScreen() {
 
           {/* Auto-detect indicator */}
           {contentType === "auto" && detectedType && (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("submit.autoDetected")}
             </Typography>
           )}
@@ -662,7 +662,15 @@ export default function SubmitScreen() {
               overflow: "auto",
             }}
           >
-            <Typography variant="subtitle2" color="text.secondary" gutterBottom sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Typography
+              variant="subtitle2"
+              gutterBottom
+              sx={{
+                color: "text.secondary",
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+              }}>
               <PreviewIcon fontSize="small" />
               {t("submit.livePreview")}
               {effectiveContentType && (
@@ -744,7 +752,7 @@ export default function SubmitScreen() {
         {/* Summary Progress */}
         {isSummarizing && (
           <Box sx={{ mt: 2 }}>
-            <Typography variant="body2" color="text.secondary" gutterBottom>
+            <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
               {t("submit.generatingSummary")}
             </Typography>
             <LinearProgress />
@@ -753,7 +761,7 @@ export default function SubmitScreen() {
         {/* Test Summary Result */}
         {testSummary && (
           <Paper sx={{ mt: 2, p: 2, bgcolor: "background.paper" }}>
-            <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+            <Typography variant="subtitle2" gutterBottom sx={{ color: "text.secondary" }}>
               {t("submit.generatedSummary")}
             </Typography>
             <Box
@@ -778,7 +786,7 @@ export default function SubmitScreen() {
         <DialogContent>
           {ingestPercent > 0 && (
             <Box sx={{ mt: 2 }}>
-              <Typography variant="body2" color="text.secondary" gutterBottom>
+              <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
                 {ingestStatus}
               </Typography>
               <LinearProgress variant="determinate" value={ingestPercent} />

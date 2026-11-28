@@ -19,6 +19,17 @@ export const createAppTheme = (mode: ThemeMode): Theme => {
         main: "#dc004e",
       },
     },
+    components: {
+      MuiListItemIcon: {
+        styleOverrides: {
+          // MUI v9 shrank the default icon column from 56px to 36px. The
+          // settings list (PreferenceScreen's SettingField and
+          // trailingControlSx paddings) is aligned to 56px, so keep it.
+          // Menus are unaffected: MenuItem sets its own 36px icon width.
+          root: { minWidth: 56 },
+        },
+      },
+    },
   });
 };
 
