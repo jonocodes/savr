@@ -118,6 +118,7 @@ rm -f tests/e2e/.test-env.json
 | `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Serial |
 | `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Serial |
 | `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Serial |
+| `delivery-security.spec.ts` | GHSA-cwwx-38cm-37px: a real cross-origin page can save itself via `?bookmarklet=` but not under a `javascript:` or another site's URL; "Visit original" never opens a script URL (even one already in the library) and opens web URLs with no `window.opener` | Active |
 | `extension-delivery.spec.ts` | App-side extension contract: `savr-ready` announced on the app's own window with no opener, page-side `savr-html` ingested; image bridge with a simulated relay (no app-side image requests, downloader logged) | Active |
 | `extension-save.spec.ts` | Loads `browser-extension/` into Chromium and saves a fixture page end to end, incl. images downloaded by the extension | Launches its own persistent context; Firefox packaging checked via `web-ext lint` |
 | `multi-browser-sync.spec.ts` | Add/delete propagation across two browser contexts (manual sync trigger) | Active |

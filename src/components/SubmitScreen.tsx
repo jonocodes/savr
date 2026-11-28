@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, useMemo, useRef } from "react";
+import React, { useCallback, useState, useMemo, useRef } from "react";
 import DOMPurify from "dompurify";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import ReactMarkdown from "react-markdown";
@@ -42,6 +42,7 @@ import {
   type SummarizationProgress,
 } from "~/utils/ai/summarization";
 import { db } from "~/utils/db";
+import { normalizeUrl } from "~/utils/net/url";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import ProxyHealthBanner from "./ProxyHealthBanner";
 import { useSnackbar } from "notistack";
@@ -98,22 +99,6 @@ export default function SubmitScreen() {
     }
   }, [content, effectiveContentType]);
 
-  // Add message listener for browser extension
-  useEffect(() => {
-    console.log("Setting up message listener in SubmitScreen");
-    // Handshake: notify extension/content script that page is ready
-    window.postMessage({ type: "READY_FOR_EXTENSION" }, "*");
-    const handleMessage = (event: MessageEvent) => {
-      if (!event.origin || event.origin === "null") return;
-      if (event.data && event.data.type === "FROM_EXTENSION") {
-        alert(event.data.message);
-      }
-    };
-
-    window.addEventListener("message", handleMessage);
-
-    return () => window.removeEventListener("message", handleMessage);
-  }, []);
   const navigate = useNavigate();
   const router = useRouter();
   console.log("Current route:", router.basepath);
@@ -152,7 +137,9 @@ export default function SubmitScreen() {
           // corsProxy,
           htmlContent,
           "text/html", // Always save as HTML since we convert
-          editUrl.trim() || null,
+          // Typed "example.com/a" is stored as https://example.com/a; ingest
+          // keeps only web URLs.
+          normalizeUrl(editUrl) || null,
           (percent: number | null, message: string | null) => {
             if (percent !== null) {
               setIngestStatus(message);

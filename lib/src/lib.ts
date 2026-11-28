@@ -17,6 +17,29 @@ export const mimeToExt: Record<string, string> = {
   // application/epub+zip
 };
 
+/** Whether `value` is an absolute http(s) URL — the only kind Savr opens or links. */
+export function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The URL to store on an article: a web URL, or the `file://<name>` label an
+ * upload carries. Anything else (`javascript:`, `data:`, ...) becomes null, so
+ * a delivered page can never plant a script URL in the library.
+ */
+export function safeArticleUrl(url: string | null | undefined): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("file://") || isHttpUrl(trimmed)) return trimmed;
+  return null;
+}
+
 export function extractDomain(url: string): string | null {
   try {
     const parsedUrl = new URL(url);
@@ -146,16 +169,10 @@ export function generateInfoForArticle(article: Article): string {
     const domain = extractDomain(article.url);
 
     if (domain != null) {
-      // Restrict to http/https to guard against javascript: URLs.
-      let safeUrl = "";
-      try {
-        const parsed = new URL(article.url);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-          safeUrl = article.url;
-        }
-      } catch { /* invalid URL — omit link */ }
-      result = safeUrl
-        ? `<a href="${safeUrl}">${domain}</a>`
+      // Link only web URLs, and use the parsed href: URL serialization
+      // percent-encodes `"`, `<` and `>`, so the attribute cannot be broken out of.
+      result = isHttpUrl(article.url)
+        ? `<a href="${new URL(article.url).href}">${domain}</a>`
         : domain;
     }
   }

@@ -9,6 +9,7 @@
 import { BUILD_TIMESTAMP, getFailureReportRepo } from "~/config/environment";
 import { isStandalonePwa } from "~/utils/pwa";
 import { maskCorsProxyInText } from "~/utils/net/corsProxy";
+import { isHttpUrl } from "../../lib/src/lib";
 
 /**
  * The failure-report dialog is "configured" only when a public GitHub repo has
@@ -17,16 +18,6 @@ import { maskCorsProxyInText } from "~/utils/net/corsProxy";
  */
 export function isFailureReportConfigured(): boolean {
   return getFailureReportRepo() !== "";
-}
-
-function isHttpUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    const protocol = new URL(value).protocol;
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function isFailureReportPayload(value: unknown): value is FailureReportPayload {
