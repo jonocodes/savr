@@ -122,7 +122,8 @@ export default async function globalSetup(_config: FullConfig) {
   } catch (err) {
     throw new Error(
       `Armadietto server failed to respond: ${err}. ` +
-        `Server started: ${serverStarted}, Tokens captured: ${tokens.length}`
+        `Server started: ${serverStarted}, Tokens captured: ${tokens.length}`,
+      { cause: err }
     );
   }
 
@@ -167,7 +168,7 @@ export default async function globalSetup(_config: FullConfig) {
     await waitForServer(`http://localhost:${contentPort}/`, 10000);
     console.log(`✅ Content server ready on port ${contentPort}\n`);
   } catch (err) {
-    throw new Error(`Content server failed to respond: ${err}`);
+    throw new Error(`Content server failed to respond: ${err}`, { cause: err });
   }
 
   // Store tokens and PIDs for tests and teardown.
