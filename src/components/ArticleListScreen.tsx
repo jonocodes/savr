@@ -81,7 +81,7 @@ import { useTranslation } from "react-i18next";
 import ProxyHealthBanner from "./ProxyHealthBanner";
 import { isAcceptedDelivery } from "~/utils/net/delivery";
 
-import { keyframes } from "@mui/system";
+import { keyframes } from "@mui/material/styles";
 
 // Payload delivered by a site-specific bookmarklet via postMessage({action:"savr-raw", ...}).
 type RawIngestPayload = {
@@ -303,7 +303,7 @@ function ArticleItem({ article }: { article: Article }) {
           </Typography>
         }
         secondary={
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {contentExists
               ? article.mimeType === "application/pdf"
                 ? t("list.pdfDocument")
@@ -1012,13 +1012,15 @@ export default function ArticleListScreen() {
               size="small"
               fullWidth
               sx={{ maxWidth: 480 }}
-              InputProps={{
-                startAdornment: <SearchIcon sx={{ mr: 1, color: "text.secondary" }} />,
-                endAdornment: (
-                  <IconButton size="small" onClick={closeSearch} aria-label={t("list.closeSearch")}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                ),
+              slotProps={{
+                input: {
+                  startAdornment: <SearchIcon sx={{ mr: 1, color: "text.secondary" }} />,
+                  endAdornment: (
+                    <IconButton size="small" onClick={closeSearch} aria-label={t("list.closeSearch")}>
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  ),
+                },
               }}
             />
           ) : (
@@ -1123,7 +1125,13 @@ export default function ArticleListScreen() {
         <ProxyHealthBanner />
         {/* Article count and reading time info */}
         {filteredArticles.length > 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textAlign: "center" }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: "text.secondary",
+              mb: 1,
+              textAlign: "center",
+            }}>
             {filter === "unread" ? (
               unreadCount !== undefined && unreadWordCountSum !== undefined ? (
                 <>
@@ -1169,7 +1177,7 @@ export default function ArticleListScreen() {
               textAlign: "center",
             }}
           >
-            <Typography variant="body1" color="text.secondary" gutterBottom>
+            <Typography variant="body1" gutterBottom sx={{ color: "text.secondary" }}>
               {filter === "unread" ? t("list.emptySaves") : t("list.emptyArchived")}
             </Typography>
 
@@ -1199,7 +1207,7 @@ export default function ArticleListScreen() {
         <DialogTitle>{t("list.addArticle")}</DialogTitle>
         <DialogContent>
           {!getCorsProxyValue() && (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {extension ? t("list.extensionCaptureHint") : t("list.directCaptureHint")}
             </Typography>
           )}
@@ -1222,7 +1230,7 @@ export default function ArticleListScreen() {
 
           {ingestPercent > 0 && (
             <Box sx={{ mt: 2 }}>
-              <Typography variant="body2" color="text.secondary" gutterBottom>
+              <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
                 {ingestStatus}
               </Typography>
               <LinearProgress variant="determinate" value={ingestPercent} />

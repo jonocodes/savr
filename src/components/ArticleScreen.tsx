@@ -1108,11 +1108,13 @@ export default function ArticleScreen(_props: Props) {
           setInfoDrawerOpen(false);
           setLogExpanded(false);
         }}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "70vh",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "70vh",
+            },
           },
         }}
       >
@@ -1142,7 +1144,7 @@ export default function ArticleScreen(_props: Props) {
             {/* Read-only metadata section */}
             <Box>
               <Stack spacing={1}>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.size")}:</strong>{" "}
                   {article.sizeBytes != null
                     ? formatBytes(article.sizeBytes)
@@ -1150,7 +1152,7 @@ export default function ArticleScreen(_props: Props) {
                       ? formatBytes(storageSize.totalSize)
                       : t("article.calculating")}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.offlineResources")}:</strong>{" "}
                   {article.assetCount != null
                     ? t("article.filesCount", {
@@ -1166,17 +1168,17 @@ export default function ArticleScreen(_props: Props) {
                         })
                       : t("article.calculating")}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.saved")}:</strong>{" "}
                   {article.ingestDate
                     ? `${new Date(article.ingestDate).toISOString().replace("T", " ").replace("Z", "")} UTC`
                     : t("article.unknown")}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.contentType")}:</strong> {article.mimeType || t("article.unknown")}
                 </Typography>
                 {wordCount > 0 && (
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
                     <strong>{t("article.readingTime")}:</strong>{" "}
                     {formatReadTime(Math.max(1, Math.ceil(wordCount / readingWpm)))} (
                     {t("article.wordsCount", { count: wordCount, words: wordCount.toLocaleString() })})
@@ -1240,11 +1242,13 @@ export default function ArticleScreen(_props: Props) {
         anchor="bottom"
         open={refetchDrawerOpen}
         onClose={() => {}}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "30vh",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "30vh",
+            },
           },
         }}
       >
@@ -1253,7 +1257,12 @@ export default function ArticleScreen(_props: Props) {
             {t("article.refetchingArticle")}
           </Typography>
           {refetchStatus && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 1,
+              }}>
               {refetchStatus}
             </Typography>
           )}
@@ -1266,12 +1275,14 @@ export default function ArticleScreen(_props: Props) {
         anchor="bottom"
         open={stylesDrawerOpen}
         onClose={() => setStylesDrawerOpen(false)}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            bgcolor: "background.paper",
-            color: "text.primary",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              bgcolor: "background.paper",
+              color: "text.primary",
+            },
           },
         }}
       >
@@ -1417,13 +1428,15 @@ export default function ArticleScreen(_props: Props) {
         anchor="bottom"
         open={summaryDrawerOpen}
         onClose={() => setSummaryDrawerOpen(false)}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "60vh",
-            bgcolor: "background.paper",
-            color: "text.primary",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "60vh",
+              bgcolor: "background.paper",
+              color: "text.primary",
+            },
           },
         }}
       >
@@ -1439,7 +1452,7 @@ export default function ArticleScreen(_props: Props) {
           {isSummarizing && (
             <Box sx={{ mb: 2, display: "flex", alignItems: "center", gap: 2 }}>
               <CircularProgress size={20} />
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("article.generatingSummary")}
               </Typography>
             </Box>
@@ -1482,9 +1495,11 @@ export default function ArticleScreen(_props: Props) {
               {article.summaryMeta && (
                 <Typography
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ display: "block", mt: 2 }}
-                >
+                  sx={{
+                    color: "text.secondary",
+                    display: "block",
+                    mt: 2,
+                  }}>
                   {t("article.generatedBy", { model: article.summaryMeta.model })}
                   {article.summaryMeta.provider ? ` (${article.summaryMeta.provider})` : ""}
                   {article.summaryMeta.generatedAt
@@ -1496,7 +1511,7 @@ export default function ArticleScreen(_props: Props) {
           )}
 
           {!isSummarizing && !article.summary && (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("article.noSummary")}
             </Typography>
           )}
