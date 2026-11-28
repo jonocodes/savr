@@ -15,8 +15,16 @@ const config: StorybookConfig = {
 
   staticDirs: ["../test_data"],
 
+  // Storybook reuses vite.config.ts, which includes the PWA plugin. Its
+  // service worker is meaningless here and its precache step fails on
+  // Storybook's multi-MB runtime bundle, so drop it.
   viteFinal: async (config) => {
-    // Add any custom Vite config here if needed
+    config.plugins = (config.plugins ?? [])
+      .flat(Infinity)
+      .filter(
+        (plugin) =>
+          !(plugin && typeof plugin === "object" && "name" in plugin && plugin.name.startsWith("vite-plugin-pwa"))
+      );
     return config;
   },
 };

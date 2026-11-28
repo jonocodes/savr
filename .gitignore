@@ -46,3 +46,4 @@ tests/e2e/.test-env.json
 
 # Local secrets (e.g. PROXY_TOKENS for docker compose)
 .env
+storybook-static/
