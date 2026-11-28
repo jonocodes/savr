@@ -40,7 +40,6 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.11.0",
-    "@huggingface/transformers": "^3.8.1",
     "@mozilla/readability": "^0.6.0",
     "@mui/icons-material": "^5.15.13",
     "@mui/material": "^5.15.13",
