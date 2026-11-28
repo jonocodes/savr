@@ -79,6 +79,7 @@ import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
 import { useTranslation } from "react-i18next";
 import ProxyHealthBanner from "./ProxyHealthBanner";
+import { isAcceptedDelivery } from "~/utils/net/delivery";
 
 import { keyframes } from "@mui/system";
 
@@ -613,10 +614,10 @@ export default function ArticleListScreen() {
     announceSavrReady();
 
     const handler = async (event: MessageEvent) => {
-      // Reject messages from sandboxed iframes and file:// pages.
-      if (!event.origin || event.origin === "null") return;
-
-      if (event.data.action === "savr-html") {
+      if (event.data?.action === "savr-html") {
+        // A page may only save its own URL; sandboxed and file:// senders are
+        // refused (GHSA-cwwx-38cm-37px).
+        if (!isAcceptedDelivery(event)) return;
         if (ingesting) return;
         window.clearInterval(readyPing);
 
@@ -732,8 +733,8 @@ export default function ArticleListScreen() {
     announceSavrReady();
 
     const handler = async (event: MessageEvent) => {
-      if (!event.origin || event.origin === "null") return;
       if (event.data?.action !== "savr-raw") return;
+      if (!isAcceptedDelivery(event)) return;
       if (ingesting) return;
 
       const payload: RawIngestPayload = {

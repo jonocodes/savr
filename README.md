@@ -114,9 +114,12 @@ savrWindow.postMessage({
   action: "savr-raw",
   content,                 // the extracted text/HTML/markdown
   contentType: "text/plain", // or text/html, text/markdown, auto
-  title, author, url,      // metadata stored as-is
+  title, author,           // metadata stored as-is
+  url: location.href,      // must be on the posting page's own origin
 }, savrOrigin);
 ```
+
+Savr only accepts a delivered page (`savr-raw`, or the regular bookmarklet's `savr-html`) whose `url` is an http(s) URL on the same origin as the page that posts it, so a page can save itself but cannot save content under another site's address. Only the browser extension, whose bridge posts from inside Savr's own tab, is exempt. Articles only ever store, link and open http(s) URLs (plus the `file://` names of uploads, which are never opened).
 
 A working example lives in [`browser-extension/youtube-transcript.js`](browser-extension/youtube-transcript.js) — the YouTube transcript extractor. It is the single source of truth for that extraction: the browser extension serializes the same function into YouTube tabs, and the app's build wraps it into the Savr bookmarklet shown on the Preferences screen (the bookmarklet's `SAVR_ORIGIN` placeholder is substituted with the app's origin at runtime). Edit it there if you need to change the extraction.
 

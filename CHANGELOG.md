@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Security fix ([GHSA-cwwx-38cm-37px](https://github.com/jonocodes/savr/security/advisories/GHSA-cwwx-38cm-37px), reported by Doug Eubanks): any web page could open Savr for a bookmarklet save and post an article whose URL was `javascript:…`; choosing **Visit original** on it then ran that script in Savr's origin, where it could read the storage token and API keys in localStorage. Savr now stores, links and opens only http(s) URLs (an already-synced script URL is never opened; **Visit original** is disabled for it), opens the original with `noopener`, and accepts a delivered page only from the browser extension or with a URL on the sender's own origin, so a page can no longer attribute made-up content to another site. The reader header's source link uses the parsed URL, so a `"` can't break out of its `href`. A leftover listener on the Submit screen that showed any page's message in an `alert()` was removed, and a URL typed into the Submit form is normalized like Add Article's (`example.com/a` → `https://example.com/a`)
+
 ## 2026-11-12
 
 - Browser extension 0.1.5: saves typed into Savr can use the extension instead of a CORS proxy. With it installed, a URL entered in **Add Article** — and an article's **Refetch** — is downloaded by the extension, images included, so it works with no proxy configured; the dialog says so when no proxy is set. The extension now registers a small content script (`app-bridge.js`) on the configured Savr address that answers the app's probe and forwards page and image requests to the background, which fetches them without cookies, only for the Savr app. Anything it can't fetch falls back to the proxy (or a direct fetch), and the downloader chain is logged as for images. Telemetry counts these as `capture-url-extension`. Older extensions don't answer the probe, so nothing changes for them
