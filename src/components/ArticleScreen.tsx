@@ -88,7 +88,8 @@ import { ingestUrl } from "../../lib/src/ingestion";
 import { detectExtension, extensionFetchSources } from "~/utils/extension/extensionBridge";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { useFailureReport } from "~/hooks/useFailureReport";
-import { normalizeUrl } from "~/utils/net/url";
+import { normalizeUrl, openOriginal } from "~/utils/net/url";
+import { isHttpUrl } from "../../lib/src/lib";
 import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
 import {
@@ -227,9 +228,7 @@ export default function ArticleScreen(_props: Props) {
   };
 
   const handleVisitOriginal = () => {
-    if (article.url) {
-      window.open(article.url, "_blank");
-    }
+    openOriginal(article.url);
     closeMenu();
   };
 
@@ -986,7 +985,12 @@ export default function ArticleScreen(_props: Props) {
               </MenuItem>
             )}
 
-            <MenuItem onClick={handleVisitOriginal} sx={{ py: 1 }}>
+            <MenuItem
+              onClick={handleVisitOriginal}
+              sx={{ py: 1 }}
+              disabled={!isHttpUrl(article.url)}
+              data-testid="article-page-menu-visit-original"
+            >
               <ListItemIcon>
                 <OpenInNewIcon fontSize="small" />
               </ListItemIcon>

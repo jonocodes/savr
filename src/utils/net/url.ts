@@ -1,3 +1,5 @@
+import { isHttpUrl } from "../../../lib/src/lib";
+
 /**
  * Make a hand-typed URL fetchable.
  *
@@ -17,4 +19,19 @@ export function normalizeUrl(input: string): string {
   // Other schemes carry no `//`: mailto:, data:, tel:, ...
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
+}
+
+/**
+ * Open an article's original page in a new tab ("Visit original"). Only web
+ * URLs are opened — a `javascript:` URL would run in Savr's origin
+ * (GHSA-cwwx-38cm-37px) — and the new tab gets no handle on this one.
+ * Returns whether anything was opened.
+ */
+export function openOriginal(
+  url: string | null | undefined,
+  open: (url: string, target: string, features: string) => unknown = (...args) => window.open(...args)
+): boolean {
+  if (!isHttpUrl(url)) return false;
+  open(url, "_blank", "noopener,noreferrer");
+  return true;
 }

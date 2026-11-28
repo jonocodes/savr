@@ -1,4 +1,4 @@
-import { normalizeUrl } from "./url";
+import { normalizeUrl, openOriginal } from "./url";
 
 describe("normalizeUrl", () => {
   it("prepends https to a bare host", () => {
@@ -37,5 +37,28 @@ describe("normalizeUrl", () => {
 
   it("is case-insensitive about the scheme", () => {
     expect(normalizeUrl("HTTPS://example.com/a")).toBe("HTTPS://example.com/a");
+  });
+});
+
+describe("openOriginal", () => {
+  it("opens a web URL in a new tab without giving it the opener", () => {
+    const open = jest.fn();
+    expect(openOriginal("https://example.com/a", open)).toBe(true);
+    expect(open).toHaveBeenCalledWith("https://example.com/a", "_blank", "noopener,noreferrer");
+  });
+
+  it.each(["javascript:alert(document.domain)", "data:text/html,<script>1</script>", "file://report.pdf", ""])(
+    "refuses to open %s (GHSA-cwwx-38cm-37px)",
+    (url) => {
+      const open = jest.fn();
+      expect(openOriginal(url, open)).toBe(false);
+      expect(open).not.toHaveBeenCalled();
+    }
+  );
+
+  it("refuses a missing URL", () => {
+    const open = jest.fn();
+    expect(openOriginal(null, open)).toBe(false);
+    expect(open).not.toHaveBeenCalled();
   });
 });
