@@ -20,8 +20,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Bookmarklet Server Sync", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
 
   // Bookmarklet tests involve sync operations which can take time
   test.setTimeout(120000); // 2 minutes

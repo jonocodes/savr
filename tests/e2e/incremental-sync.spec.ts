@@ -89,7 +89,6 @@ function captureConsoleLogs(page: Page): string[] {
 }
 
 test.describe("Incremental Sync", () => {
-  test.describe.configure({ mode: "serial" });
   test.setTimeout(120000); // 2 minutes
 
   test("should preserve local articles on page reload (incremental sync)", async ({

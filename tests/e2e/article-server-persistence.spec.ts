@@ -24,8 +24,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Article Server Persistence", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
 
   // These tests involve sync operations which can take time
   test.setTimeout(90000); // 90 seconds

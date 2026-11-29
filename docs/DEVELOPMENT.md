@@ -143,12 +143,12 @@ rm -f tests/e2e/.test-env.json
 | `failure-report.spec.ts` | Failed-capture report dialog: dismiss, prefilled GitHub issue, mobile reachability | Needs `VITE_FAILURE_REPORT_REPO` (set by the Playwright web-server env) |
 | `proxy-health.spec.ts` | CORS proxy health banner (#86): visible 429 from the proxy, a target's own 429 passed through a working proxy (no banner, report dialog still offered), capped-edge answer ("Couldn't save" notice, no report dialog, extension hint) without CORS headers (real local server — `route.fulfill` adds CORS headers itself), unreachable, and a failing target behind a working proxy (no banner) | Active |
 | `share-article.spec.ts` | Share menu on a list article: system share sheet (Web Share stubbed) and clipboard fallback | Active |
-| `ingest-local-article.spec.ts` | Article ingestion via UI, incl. PDF/markdown/image from `test_data/input/` | Serial |
-| `ingest-failed-image.spec.ts` | A failed image is replaced by a local placeholder in saved HTML (#75) | Serial |
-| `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Serial |
-| `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Serial |
+| `ingest-local-article.spec.ts` | Article ingestion via UI, incl. PDF/markdown/image from `test_data/input/` | Active |
+| `ingest-failed-image.spec.ts` | A failed image is replaced by a local placeholder in saved HTML (#75) | Active |
+| `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Active |
+| `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Active |
 | `bookmarklet-click.spec.ts` | Runs the Preferences bookmarklet itself: page HTML on an ordinary page, transcript on a (fixture) YouTube watch page, page HTML when the video has no transcript | Active |
-| `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Serial |
+| `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Active |
 | `content-security-policy.spec.ts` | #149: the page carries a policy without `'unsafe-inline'`/`'unsafe-eval'` in `script-src`; an injected inline `<script>`, inline event handler, `javascript:` URL and foreign-origin script are all refused | Active (every other spec also fails on CSP violations, see above) |
 | `delivery-security.spec.ts` | GHSA-cwwx-38cm-37px / #150: a real cross-origin page can save itself via `?bookmarklet=` or `?rawIngest=1`, only after the user confirms the save prompt (Cancel drops it; the real Preferences bookmarklet still saves, both a page and, on a YouTube watch URL, its transcript, and reports "saved" only after Save), and never under a `javascript:` or another site's URL; "Visit original" never opens a script URL (even one already in the library) and opens web URLs with no `window.opener` | Active |
 | `extension-delivery.spec.ts` | App-side extension contract: `savr-ready` announced on the app's own window with no opener, page-side `savr-html` ingested; image bridge with a simulated relay (no app-side image requests, downloader logged) | Active |
@@ -156,7 +156,7 @@ rm -f tests/e2e/.test-env.json
 | `multi-browser-sync.spec.ts` | Add/delete propagation across two browser contexts (manual sync trigger) | Active |
 | `multi-browser-archive-sync.spec.ts` | Deletion, metadata-edit, and archive-state sync across contexts | Active |
 | `natural-sync.spec.ts` | Background-interval sync with no manual trigger | Active |
-| `incremental-sync.spec.ts` | Local articles preserved across reload | Serial |
+| `incremental-sync.spec.ts` | Local articles preserved across reload | Active |
 | `sync-no-loop.spec.ts` | Regression: reconcile must not re-fire after sync settles | Contains intentional 20s wait |
 | `sync-clears-local-on-connect.spec.ts` | Clear-local-on-connect semantics | Skipped (behavior not implemented) |
 | `bulk-delete.spec.ts` | Delete All wipes Dexie and RemoteStorage cache | Active |

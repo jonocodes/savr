@@ -17,8 +17,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Edit Article Info", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage
-  test.describe.configure({ mode: 'serial' });
   // Each test ingests an article in beforeEach, over the network; under
   // full-suite load that alone can take several seconds.
   test.setTimeout(60000);

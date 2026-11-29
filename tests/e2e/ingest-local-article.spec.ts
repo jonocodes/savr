@@ -18,8 +18,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Local Article Ingestion via RemoteStorage", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
   // These tests involve article ingestion which can take 60+ seconds
   test.setTimeout(120000); // 2 minutes
 

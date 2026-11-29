@@ -19,7 +19,6 @@ const testEnv = loadTestEnv();
  * remote URL that every read would re-request.
  */
 test.describe("Failed image placeholder", () => {
-  test.describe.configure({ mode: "serial" });
   test.setTimeout(120000);
 
   test.beforeEach(async ({ page }) => {
