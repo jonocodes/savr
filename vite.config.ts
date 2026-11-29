@@ -23,57 +23,64 @@ const youtubeExtractorFile = path.resolve(
  * extractor and delivers raw content (`?rawIngest=1` → `savr-raw`); everywhere
  * else — and when a video has no transcript, matching the extension — it sends
  * the page's HTML (`?bookmarklet=<url>` → `savr-html`).
+ *
+ * Either way it sends once Savr announces "savr-ready" (repeated until Savr
+ * takes it), then waits for Savr's answer (#150): only "savr-saved" earns the
+ * "saved" alert when the Savr tab closes; "savr-cancelled" ends quietly.
+ * Bookmarklets installed before #150 posted every 100ms and always said
+ * "saved"; Savr still accepts them.
+ *
  * `__SAVR_ORIGIN__` is substituted with the app's origin at runtime.
  */
 function buildSavrBookmarklet(extractionSource: string, youtubeWatchUrl: RegExp): string {
   return `(async () => {
   const SAVR_ORIGIN = "__SAVR_ORIGIN__";
-  const openSavr = (query) => {
+  const deliver = (query, message) => {
     const savrWindow = window.open(SAVR_ORIGIN + "/?" + query, "_blank");
-    if (!savrWindow) alert("Could not open the Savr window. Please allow pop-ups for this site.");
-    return savrWindow;
+    if (!savrWindow) {
+      alert("Could not open the Savr window. Please allow pop-ups for this site.");
+      return;
+    }
+    let outcome = null;
+    const onMessage = (event) => {
+      if (event.source !== savrWindow || event.origin !== SAVR_ORIGIN) return;
+      const action = event.data && event.data.action;
+      if (action === "savr-ready" && !outcome) {
+        savrWindow.postMessage(message(), SAVR_ORIGIN);
+      } else if (action === "savr-saved" || action === "savr-cancelled") {
+        outcome = action;
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const watch = setInterval(() => {
+      if (!savrWindow.closed && outcome !== "savr-cancelled") return;
+      clearInterval(watch);
+      window.removeEventListener("message", onMessage);
+      if (outcome === "savr-saved") alert("Article saved successfully!");
+    }, 250);
   };
 
   if (${youtubeWatchUrl.toString()}.test(location.href)) {
     const result = await (${extractionSource})();
     if (result.ok) {
-      const savrWindow = openSavr("rawIngest=1");
-      if (!savrWindow) return;
-      let sent = false;
-      const onMessage = (event) => {
-        if (event.source !== savrWindow) return;
-        if (!event.data || event.data.action !== "savr-ready" || sent) return;
-        sent = true;
-        window.removeEventListener("message", onMessage);
-        savrWindow.postMessage({
-          action: "savr-raw",
-          content: result.content,
-          contentType: result.contentType,
-          title: result.title,
-          author: result.author,
-          url: result.url,
-        }, SAVR_ORIGIN);
-      };
-      window.addEventListener("message", onMessage);
+      deliver("rawIngest=1", () => ({
+        action: "savr-raw",
+        content: result.content,
+        contentType: result.contentType,
+        title: result.title,
+        author: result.author,
+        url: result.url,
+      }));
       return;
     }
     console.info("[savr] " + (result.reason || "No YouTube transcript found") + " — saving the page instead.");
   }
 
-  const savrWindow = openSavr("bookmarklet=" + encodeURIComponent(location.href));
-  if (!savrWindow) return;
-  const interval = setInterval(() => {
-    if (savrWindow.closed) {
-      clearInterval(interval);
-      alert("Article saved successfully!");
-      return;
-    }
-    savrWindow.postMessage({
-      action: "savr-html",
-      url: location.href,
-      html: document.documentElement.outerHTML,
-    }, SAVR_ORIGIN);
-  }, 100);
+  deliver("bookmarklet=" + encodeURIComponent(location.href), () => ({
+    action: "savr-html",
+    url: location.href,
+    html: document.documentElement.outerHTML,
+  }));
 })();`;
 }
 

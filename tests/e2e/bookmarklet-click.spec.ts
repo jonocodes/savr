@@ -49,7 +49,7 @@ async function bookmarkletCode(page: Page): Promise<string> {
   return decodeURIComponent(href.slice("javascript:".length));
 }
 
-/** Run the bookmarklet on `page` and return the Savr tab it opens. */
+/** Run the bookmarklet on `page` and return the Savr tab it opens, with the save confirmed (#150). */
 async function runBookmarklet(page: Page, code: string): Promise<Page> {
   const [app] = await Promise.all([
     page.context().waitForEvent("page"),
@@ -57,6 +57,7 @@ async function runBookmarklet(page: Page, code: string): Promise<Page> {
       (0, eval)(source);
     }, code),
   ]);
+  await app.getByTestId("delivery-confirm-save").click();
   return app;
 }
 
