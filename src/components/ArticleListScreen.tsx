@@ -727,7 +727,7 @@ export default function ArticleListScreen() {
 
     let ingesting = false;
 
-    // The YouTube transcript bookmarklet waits for readiness on its opener; the
+    // The bookmarklet (on YouTube) waits for readiness on its opener; the
     // extension's bridge waits on this window (see announceSavrReady).
     const readyPing = window.setInterval(announceSavrReady, 250);
     announceSavrReady();

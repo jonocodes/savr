@@ -134,6 +134,7 @@ rm -f tests/e2e/.test-env.json
 | `ingest-failed-image.spec.ts` | A failed image is replaced by a local placeholder in saved HTML (#75) | Serial |
 | `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Serial |
 | `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Serial |
+| `bookmarklet-click.spec.ts` | Runs the Preferences bookmarklet itself: page HTML on an ordinary page, transcript on a (fixture) YouTube watch page, page HTML when the video has no transcript | Active |
 | `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Serial |
 | `content-security-policy.spec.ts` | #149: the page carries a policy without `'unsafe-inline'`/`'unsafe-eval'` in `script-src`; an injected inline `<script>`, inline event handler, `javascript:` URL and foreign-origin script are all refused | Active (every other spec also fails on CSP violations, see above) |
 | `delivery-security.spec.ts` | GHSA-cwwx-38cm-37px: a real cross-origin page can save itself via `?bookmarklet=` but not under a `javascript:` or another site's URL; "Visit original" never opens a script URL (even one already in the library) and opens web URLs with no `window.opener` | Active |

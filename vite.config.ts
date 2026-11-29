@@ -7,46 +7,73 @@ import { VitePWA } from "vite-plugin-pwa";
 import { resolveBuildTimestamp } from "./lib/src/buildInfo";
 import { buildContentSecurityPolicy, injectCspMeta } from "./lib/src/csp";
 
-// The browser extension owns the YouTube extraction (it serializes the same
-// function into the watch tab), and the prefs page imports that module with
-// ?bookmarklet so the minify-bookmarklet plugin can assemble the bookmarklet
-// around it. One source, two transports. Import it as:
+// The Preferences bookmarklet is assembled here, at build time. The browser
+// extension owns the YouTube extraction (it serializes the same function into
+// the watch tab), and the prefs page imports that module with ?bookmarklet so
+// the minify-bookmarklet plugin can wrap it into the one Savr bookmarklet.
+// One source, two transports. Import it as:
 //   browser-extension/youtube-transcript.js?bookmarklet -> `export default "..."`
 const youtubeExtractorFile = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "browser-extension/youtube-transcript.js"
 );
 
-/** The bookmarklet transport around the shared extraction function. */
-function buildTranscriptBookmarklet(extractionSource: string): string {
+/**
+ * The Savr bookmarklet. On a YouTube watch page it first tries the transcript
+ * extractor and delivers raw content (`?rawIngest=1` → `savr-raw`); everywhere
+ * else — and when a video has no transcript, matching the extension — it sends
+ * the page's HTML (`?bookmarklet=<url>` → `savr-html`).
+ * `__SAVR_ORIGIN__` is substituted with the app's origin at runtime.
+ */
+function buildSavrBookmarklet(extractionSource: string, youtubeWatchUrl: RegExp): string {
   return `(async () => {
   const SAVR_ORIGIN = "__SAVR_ORIGIN__";
-  const result = await (${extractionSource})();
-  if (!result.ok) {
-    alert(result.reason || "Could not extract the YouTube transcript.");
-    return;
-  }
-  const savrWindow = window.open(SAVR_ORIGIN + "/?rawIngest=1", "_blank");
-  if (!savrWindow) {
-    alert("Could not open the Savr window. Please allow pop-ups for this site.");
-    return;
-  }
-  let sent = false;
-  const onMessage = (event) => {
-    if (event.source !== savrWindow) return;
-    if (!event.data || event.data.action !== "savr-ready" || sent) return;
-    sent = true;
-    window.removeEventListener("message", onMessage);
-    savrWindow.postMessage({
-      action: "savr-raw",
-      content: result.content,
-      contentType: result.contentType,
-      title: result.title,
-      author: result.author,
-      url: result.url,
-    }, SAVR_ORIGIN);
+  const openSavr = (query) => {
+    const savrWindow = window.open(SAVR_ORIGIN + "/?" + query, "_blank");
+    if (!savrWindow) alert("Could not open the Savr window. Please allow pop-ups for this site.");
+    return savrWindow;
   };
-  window.addEventListener("message", onMessage);
+
+  if (${youtubeWatchUrl.toString()}.test(location.href)) {
+    const result = await (${extractionSource})();
+    if (result.ok) {
+      const savrWindow = openSavr("rawIngest=1");
+      if (!savrWindow) return;
+      let sent = false;
+      const onMessage = (event) => {
+        if (event.source !== savrWindow) return;
+        if (!event.data || event.data.action !== "savr-ready" || sent) return;
+        sent = true;
+        window.removeEventListener("message", onMessage);
+        savrWindow.postMessage({
+          action: "savr-raw",
+          content: result.content,
+          contentType: result.contentType,
+          title: result.title,
+          author: result.author,
+          url: result.url,
+        }, SAVR_ORIGIN);
+      };
+      window.addEventListener("message", onMessage);
+      return;
+    }
+    console.info("[savr] " + (result.reason || "No YouTube transcript found") + " — saving the page instead.");
+  }
+
+  const savrWindow = openSavr("bookmarklet=" + encodeURIComponent(location.href));
+  if (!savrWindow) return;
+  const interval = setInterval(() => {
+    if (savrWindow.closed) {
+      clearInterval(interval);
+      alert("Article saved successfully!");
+      return;
+    }
+    savrWindow.postMessage({
+      action: "savr-html",
+      url: location.href,
+      html: document.documentElement.outerHTML,
+    }, SAVR_ORIGIN);
+  }, 100);
 })();`;
 }
 
@@ -64,9 +91,13 @@ const bookmarkletPlugin = {
     // dev-server restart.
     const moduleUrl = `${pathToFileURL(youtubeExtractorFile).href}?t=${Date.now()}`;
     const extractor = (await import(moduleUrl)) as {
+      YOUTUBE_WATCH_URL: RegExp;
       scrapeYouTubeTranscript: () => Promise<unknown>;
     };
-    const wrapper = buildTranscriptBookmarklet(extractor.scrapeYouTubeTranscript.toString());
+    const wrapper = buildSavrBookmarklet(
+      extractor.scrapeYouTubeTranscript.toString(),
+      extractor.YOUTUBE_WATCH_URL,
+    );
     const result = await esbuildTransform(wrapper, { minify: true });
     return `export default ${JSON.stringify(result.code)};`;
   },

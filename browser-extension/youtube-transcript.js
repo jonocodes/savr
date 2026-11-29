@@ -4,7 +4,8 @@
  * This file is the single source of truth for the extraction. The extension's
  * background serializes `scrapeYouTubeTranscript` into the watch tab with
  * `scripting.executeScript`, and the app's build (the `minify-bookmarklet` Vite
- * plugin) inlines the same function into the Preferences bookmarklet.
+ * plugin) inlines the same function into the Preferences bookmarklet, which
+ * runs it on pages matching `YOUTUBE_WATCH_URL`.
  *
  * Keep it self-contained — no imports, no closure over module state — or both
  * consumers break.
@@ -15,6 +16,9 @@
  * transcript itself stays in a <pre>, matching how the raw text ingest renders
  * plain text.
  */
+/** YouTube watch pages — where the extension and bookmarklet try this extractor. */
+export const YOUTUBE_WATCH_URL = /^https:\/\/(www\.|m\.)?youtube\.com\/watch\b/;
+
 export async function scrapeYouTubeTranscript() {
   const STRIP_TIMESTAMPS = true; // false → keep leading "[00:34] " markers
 

@@ -64,12 +64,11 @@ import { getProxiedRequestsTodayCount, resetProxyHealth } from "~/utils/article/
 import { useProxyHealth } from "~/hooks/useProxyHealth";
 import { getDefaultCorsProxy, getExtensionUrls, isTelemetryConfigured } from "~/config/environment";
 import { hasGlobalPrivacyControl } from "~/utils/telemetry";
-// Single source of truth: browser-extension/youtube-transcript.js — the same
-// function the extension serializes into YouTube tabs — wrapped into a
-// bookmarklet at build time by the minify-bookmarklet Vite plugin. The
-// placeholder SAVR origin "__SAVR_ORIGIN__" is substituted with the app's
-// origin below.
-import ytTranscriptBookmarkletSource from "../../browser-extension/youtube-transcript.js?bookmarklet";
+// The Savr bookmarklet, assembled at build time by the minify-bookmarklet Vite
+// plugin around browser-extension/youtube-transcript.js (the same YouTube
+// extractor the extension uses). The placeholder SAVR origin "__SAVR_ORIGIN__"
+// is substituted with the app's origin below.
+import savrBookmarkletSource from "../../browser-extension/youtube-transcript.js?bookmarklet";
 import {
   getThemeFromCookie,
   toggleTheme,
@@ -270,7 +269,6 @@ export default function PreferencesScreen() {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [bookmarklet, setBookmarklet] = React.useState<string>("");
   const bookmarkletRef = React.useRef<HTMLAnchorElement>(null);
-  const ytTranscriptBookmarkletRef = React.useRef<HTMLAnchorElement>(null);
 
   // Bookmarklets and extensions only make sense in a desktop browser tab —
   // not in the installed PWA, nor on phones/tablets without a mouse.
@@ -342,38 +340,13 @@ export default function PreferencesScreen() {
     );
   }, []);
 
-  // Set the javascript: URL directly on the DOM element
+  // Set the javascript: URL directly on the DOM element. One bookmarklet for
+  // every page: on YouTube it saves the transcript, elsewhere the page HTML.
   React.useEffect(() => {
     if (bookmarkletRef.current) {
-      const origin = window.location.origin;
-
-      // const bookmarkletJS = `javascript:(function(){var url=encodeURIComponent(window.location.href);window.open('${origin}/?saveUrl='+url,'_blank');})();`;
-
-      const storePageScript = `
-        const savrWindow = window.open('${origin}/?bookmarklet=' + encodeURIComponent(window.location.href),'_blank');
-        const interval = setInterval(() => {
-          if (savrWindow.closed) {
-            clearInterval(interval);
-            alert("Article saved successfully!");
-            return;
-          }
-          const htmlString = document.documentElement.outerHTML;
-          savrWindow.postMessage({ action: "savr-html", url: window.location.href, html: htmlString }, '${origin}');
-        }, 100);
-      `;
-
-      const bookmarkletJS = `javascript:(function(){${storePageScript}})();`;
-      bookmarkletRef.current.href = bookmarkletJS;
-    }
-
-    // YouTube transcript bookmarklet: scrapes the transcript on the page and
-    // sends it to Savr as raw content (savr-raw), bypassing Readability.
-    // Script body comes from browser-extension/youtube-transcript.js.
-    if (ytTranscriptBookmarkletRef.current) {
-      const origin = window.location.origin;
-      ytTranscriptBookmarkletRef.current.href = `javascript:${ytTranscriptBookmarkletSource.replace(
+      bookmarkletRef.current.href = `javascript:${savrBookmarkletSource.replace(
         '"__SAVR_ORIGIN__"',
-        JSON.stringify(origin),
+        JSON.stringify(window.location.origin),
       )}`;
     }
   }, []);
@@ -714,65 +687,6 @@ export default function PreferencesScreen() {
           <List>
             <ListSubheader>{t("prefs.fetchingContent")}</ListSubheader>
 
-            {showDesktopSaveTools && (
-              <ListItem sx={wrappingRowSx}>
-                <ListItemIcon>
-                  <BookmarkAddIcon />
-                </ListItemIcon>
-                <ListItemText
-                  primary={t("prefs.bookmarklet")}
-                  secondary={t("prefs.bookmarkletHint")}
-                />
-                <Box sx={trailingControlSx}>
-                  <a
-                    ref={bookmarkletRef}
-                    // draggable="true"
-                    style={{
-                      color: "primary.main",
-                      textDecoration: "none",
-                      fontWeight: "bold",
-                      padding: "8px 12px",
-                      border: "1px solid",
-                      borderColor: "primary.main",
-                      borderRadius: "4px",
-                      display: "inline-block",
-                    }}
-                  >
-                    savr save 🟣
-                  </a>
-                </Box>
-              </ListItem>
-            )}
-
-            {showDesktopSaveTools && (
-              <ListItem sx={wrappingRowSx}>
-                <ListItemIcon>
-                  <BookmarkAddIcon />
-                </ListItemIcon>
-                <ListItemText
-                  primary={t("prefs.ytBookmarklet")}
-                  secondary={t("prefs.ytBookmarkletHint")}
-                />
-                <Box sx={trailingControlSx}>
-                  <a
-                    ref={ytTranscriptBookmarkletRef}
-                    style={{
-                      color: "primary.main",
-                      textDecoration: "none",
-                      fontWeight: "bold",
-                      padding: "8px 12px",
-                      border: "1px solid",
-                      borderColor: "primary.main",
-                      borderRadius: "4px",
-                      display: "inline-block",
-                    }}
-                  >
-                    savr yt transcript 🔴
-                  </a>
-                </Box>
-              </ListItem>
-            )}
-
             {showDesktopSaveTools && (extensionUrls.firefoxUrl || extensionUrls.chromeUrl) && (
               <ListItem sx={wrappingRowSx} id="browser-extension">
                 <ListItemIcon>
@@ -805,6 +719,36 @@ export default function PreferencesScreen() {
                       Chrome
                     </a>
                   )}
+                </Box>
+              </ListItem>
+            )}
+
+            {showDesktopSaveTools && (
+              <ListItem sx={wrappingRowSx} id="bookmarklet">
+                <ListItemIcon>
+                  <BookmarkAddIcon />
+                </ListItemIcon>
+                <ListItemText
+                  primary={t("prefs.bookmarklet")}
+                  secondary={t("prefs.bookmarkletHint")}
+                />
+                <Box sx={trailingControlSx}>
+                  <a
+                    ref={bookmarkletRef}
+                    data-testid="savr-bookmarklet"
+                    style={{
+                      color: "primary.main",
+                      textDecoration: "none",
+                      fontWeight: "bold",
+                      padding: "8px 12px",
+                      border: "1px solid",
+                      borderColor: "primary.main",
+                      borderRadius: "4px",
+                      display: "inline-block",
+                    }}
+                  >
+                    savr save 🟣
+                  </a>
                 </Box>
               </ListItem>
             )}
