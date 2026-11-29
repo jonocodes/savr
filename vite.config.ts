@@ -1,10 +1,11 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { transform as esbuildTransform } from "esbuild";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 import { VitePWA } from "vite-plugin-pwa";
 import { resolveBuildTimestamp } from "./lib/src/buildInfo";
+import { buildContentSecurityPolicy, injectCspMeta } from "./lib/src/csp";
 
 // The browser extension owns the YouTube extraction (it serializes the same
 // function into the watch tab), and the prefs page imports that module with
@@ -49,6 +50,11 @@ function buildTranscriptBookmarklet(extractionSource: string): string {
 })();`;
 }
 
+const appIndexHtml = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "index.html"
+);
+
 const bookmarkletPlugin = {
   name: "minify-bookmarklet",
   enforce: "pre" as const,
@@ -66,7 +72,7 @@ const bookmarkletPlugin = {
   },
 };
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   // Use DEBUG environment variable for feature flags.
   // Debug is opt-in (see src/config/environment.ts) so plain builds get
   // production branding/icons unless VITE_DEBUG=true is set explicitly.
@@ -83,6 +89,10 @@ export default defineConfig(({ command }) => {
     process.env.VITE_BUILD_TIMESTAMP,
     new Date()
   );
+  // The app's Content-Security-Policy (#149), shaped by the same VITE_* env the
+  // client sees (.env files included), e.g. telemetry adds its tracker origin.
+  // loadEnv already lets process.env override the .env files.
+  const contentSecurityPolicy = buildContentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_"));
 
   return {
     build: {
@@ -132,6 +142,15 @@ export default defineConfig(({ command }) => {
             }
             next();
           });
+        },
+      },
+      {
+        name: "content-security-policy",
+        transformIndexHtml(html, ctx) {
+          // Only the app's page: Storybook reuses this config for its own
+          // iframe.html, which runs inline scripts.
+          if (path.resolve(ctx.filename) !== appIndexHtml) return html;
+          return injectCspMeta(html, contentSecurityPolicy);
         },
       },
       // Dynamic favicon and title plugin

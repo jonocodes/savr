@@ -1,0 +1,8 @@
+# Netlify response headers for savr.link.
+#
+# The app's Content-Security-Policy is a <meta> tag that `vite build` writes
+# into index.html (lib/src/csp.ts, #149), so it applies on any host. A meta tag
+# can't set frame-ancestors, so it is sent here: no other site may frame Savr.
+# When two policies apply, the browser enforces both.
+/*
+  Content-Security-Policy: frame-ancestors 'none'

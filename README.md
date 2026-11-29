@@ -257,6 +257,28 @@ All content is stored locally on your device. Savr has no server side storage. T
 
 This also make it such that there is no login or account creation to use Savr. If you decide to synchronize your data across devices you will need to bring a cloud service. But that authentication is brokered through your browser and does not go through Savr's servers. In the browser your are authenticating directly to the cloud provider only.
 
+## Content-Security-Policy
+
+Savr keeps your storage token, LLM API keys and proxy token in the browser's localStorage, where any script running on Savr's page could read them. So the app ships an enforced Content-Security-Policy that lets only Savr's own scripts run: no inline `<script>`, no inline event handlers, no `javascript:` URLs, no `eval`, and no scripts from other sites (except the telemetry tracker on builds where telemetry is configured).
+
+The policy is a `<meta http-equiv="Content-Security-Policy">` tag that `vite build` writes into `index.html` (source: [`lib/src/csp.ts`](lib/src/csp.ts)), so **a self-hosted build gets it on any static server with no server configuration**. What it allows, and why:
+
+| Directive | Allows | Why |
+| --- | --- | --- |
+| `script-src` | `'self'` (+ the GoatCounter script origin when `VITE_GOATCOUNTER_URL` is set) | The point of the policy |
+| `connect-src` | `'self' https: http: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers |
+| `img-src`, `media-src` | `'self' data: blob: https: http:` | Saved images are `data:` URLs; image and PDF articles are `blob:` URLs |
+| `style-src` | `'self' 'unsafe-inline'` + Google Fonts | MUI injects `<style>` elements at runtime |
+| `font-src` | `'self' data:` + Google Fonts | |
+| `frame-src` | `blob:` + the video hosts articles may embed | PDFs open in the browser's viewer; only YouTube, Vimeo, Dailymotion, Twitch, archive.org and Wikimedia embeds are kept (the same list the article sanitiser uses) |
+| `object-src` | `'none'` | |
+
+Because data can still leave through `fetch` to any https endpoint, the policy doesn't try to stop exfiltration; it stops injected script from running in the first place. Bookmarklets are unaffected: they run in the page you're saving, not in Savr.
+
+A meta tag can't set `frame-ancestors`, so savr.link also sends `Content-Security-Policy: frame-ancestors 'none'` as a header ([`public/_headers`](public/_headers), Netlify), which stops other sites from framing Savr. If your server can set headers, add the same one.
+
+If you change Savr and something is blocked, the browser console says which directive refused it, and the e2e suite fails on any violation (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
+
 # Privacy & telemetry
 
 The hosted app at `savr.link` collects a small amount of **anonymous** usage data — just enough to gauge how many people use Savr and roughly where they are. It only ever records **that** something happened (for example, that an article was saved), never **what** — your article URLs, titles, and content are never sent, and there is no account or identity involved. It's on by default, turned off with one switch in **Preferences → Privacy**, and off entirely for self-hosted builds.

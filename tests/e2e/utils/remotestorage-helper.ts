@@ -3,6 +3,7 @@
 // which don't have TypeScript types available
 
 import { Page } from "@playwright/test";
+import { waitForInPage } from "../fixtures";
 
 /**
  * Get the correct host for test servers based on environment
@@ -76,7 +77,7 @@ export async function connectToRemoteStorage(
   token: string
 ): Promise<void> {
   // Wait for RemoteStorage to be initialized by RemoteStorageProvider
-  await page.waitForFunction(() => !!(window as any).remoteStorage, { timeout: 10000 });
+  await waitForInPage(page, () => !!(window as any).remoteStorage, { timeout: 10000 });
 
   await page.evaluate(
     async ({ userAddress, token }) => {

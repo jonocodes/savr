@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   disconnectFromRemoteStorage,
@@ -81,7 +81,8 @@ test.describe("Bulk Delete", () => {
     await confirmButton.click();
 
     // Poll until Dexie is empty
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       async () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const db = (window as any).savrDb;

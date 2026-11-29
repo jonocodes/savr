@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -202,7 +202,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await page.goto("/");
     await page.waitForLoadState("networkidle");
     // Wait for RemoteStorage to be initialized after page reload
-    await page.waitForFunction(() => !!(window as unknown as { remoteStorage: unknown }).remoteStorage, { timeout: 10000 });
+    await waitForInPage(page, () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage, { timeout: 10000 });
     // Wait for RemoteStorage to sync after page load
     await waitForRemoteStorageSync(page);
     console.log("✅ Navigated back to home");

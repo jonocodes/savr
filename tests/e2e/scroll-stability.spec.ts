@@ -1,4 +1,5 @@
-import { test, expect, Page } from "@playwright/test";
+import { Page } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import zlib from "node:zlib";
 import {
   connectToRemoteStorage,
@@ -140,7 +141,8 @@ async function seedArticle(
   page: Page,
   opts: { progress: number; withImages: boolean }
 ) {
-  await page.waitForFunction(
+  await waitForInPage(
+    page,
     () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
     { timeout: 20000 }
   );
@@ -562,7 +564,8 @@ test.describe("Article scroll position stability", () => {
       await route.fulfill({ status: 200, contentType: "image/png", body: PNG });
     });
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
       { timeout: 20000 }
     );
@@ -712,7 +715,8 @@ test.describe("Article scroll position stability", () => {
       });
     });
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
       { timeout: 20000 }
     );
@@ -798,7 +802,8 @@ test.describe("Article scroll position stability", () => {
       });
     });
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
       { timeout: 20000 }
     );

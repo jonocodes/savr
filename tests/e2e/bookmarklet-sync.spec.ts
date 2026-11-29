@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -73,7 +73,8 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.waitForLoadState("networkidle");
 
     // Wait for RemoteStorage to be initialized
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -166,7 +167,8 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.goto(bookmarkletUrl);
     await page.waitForLoadState("networkidle");
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -287,7 +289,8 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.goto(bookmarkletUrl);
     await page.waitForLoadState("networkidle");
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -336,7 +339,8 @@ test.describe("Bookmarklet Server Sync", () => {
 
     try {
       // Reconnect to RemoteStorage if disconnected
-      await page.waitForFunction(
+      await waitForInPage(
+        page,
         () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
         { timeout: 5000 }
       ).catch(() => {

@@ -81,7 +81,7 @@ It is on by default but you can turn it off any time under **Preferences → Pri
 Telemetry is **off by default** for self-hosted builds. It only activates when a GoatCounter endpoint is provided at build time:
 
 - `VITE_GOATCOUNTER_URL` — your GoatCounter "count" endpoint, e.g. `https://yourcode.goatcounter.com/count`. Leave unset to disable telemetry entirely (the Privacy preference is then hidden).
-- `VITE_GOATCOUNTER_SCRIPT` — optional; overrides the tracker script URL (defaults to `https://gc.zgo.at/count.js`).
+- `VITE_GOATCOUNTER_SCRIPT` — optional; overrides the tracker script URL (defaults to `https://gc.zgo.at/count.js`). Set either at build time: the app's Content-Security-Policy allows scripts only from Savr's own origin plus this script's origin, and only when `VITE_GOATCOUNTER_URL` is set.
 
 ## Excluding your own visits (for maintainers)
 
