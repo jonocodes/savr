@@ -4,10 +4,10 @@ import {
   waitForRemoteStorageSync,
   deleteArticleFromStorage,
   deleteArticleFromDB,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -39,9 +39,9 @@ test.describe("Text to Speech Feature", () => {
 
     // Connect to RemoteStorage
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
-    await clearAllArticles(page);
 
     // Ingest a test article
     const addButton = page

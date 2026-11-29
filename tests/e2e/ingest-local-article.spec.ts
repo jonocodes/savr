@@ -6,10 +6,10 @@ import {
   deleteArticleFromStorage,
   deleteArticleFromDB,
   disconnectFromRemoteStorage,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -49,13 +49,11 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
 
     // Connect to RemoteStorage programmatically
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
 
     // Wait for initial sync
     await waitForRemoteStorageSync(page);
-
-    // Clear all articles from RemoteStorage server to ensure clean state between tests
-    await clearAllArticles(page);
   });
 
   test("should verify content server is serving test article", async ({ page }) => {

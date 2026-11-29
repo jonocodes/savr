@@ -5,8 +5,8 @@ import {
   waitForRemoteStorageSync,
   getArticleFromDB,
   getWorkerStorageAddress,
-  clearAllArticles,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -102,97 +102,83 @@ test.describe("Incremental Sync", () => {
 
     const logs = captureConsoleLogs(page);
 
-    try {
-      // ========================================
-      // STEP 1: Connect and add an article to both local and remote
-      // ========================================
-      console.log("\n📱 Step 1: Connect and add an article...");
-      await page.goto("/");
-      await page.waitForLoadState("networkidle");
+    // ========================================
+    // STEP 1: Connect and add an article to both local and remote
+    // ========================================
+    console.log("\n📱 Step 1: Connect and add an article...");
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
 
-      const token = getWorkerToken(testEnv.RS_TOKENS);
-      await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
-      await waitForRemoteStorageSync(page);
-      console.log("✅ Connected to RemoteStorage");
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
+    await waitForRemoteStorageSync(page);
+    console.log("✅ Connected to RemoteStorage");
 
-      // Clear any existing articles first
-      await clearAllArticles(page);
-      await page.waitForTimeout(1000);
+    // Add article to both local DB and RemoteStorage
+    const testArticle = {
+      slug: TEST_ARTICLE_SLUG,
+      title: "Test Article for Incremental Sync",
+      url: "https://example.com/incremental-sync-test",
+    };
 
-      // Add article to both local DB and RemoteStorage
-      const testArticle = {
-        slug: TEST_ARTICLE_SLUG,
-        title: "Test Article for Incremental Sync",
-        url: "https://example.com/incremental-sync-test",
-      };
+    await addArticleToLocalDB(page, testArticle);
+    await storeArticleToRemoteStorage(page, testArticle);
+    await page.waitForTimeout(1000);
 
-      await addArticleToLocalDB(page, testArticle);
-      await storeArticleToRemoteStorage(page, testArticle);
-      await page.waitForTimeout(1000);
+    // Verify article exists
+    const articleCountBefore = await getLocalArticleCount(page);
+    const articleBefore = await getArticleFromDB(page, TEST_ARTICLE_SLUG);
+    console.log(`✅ Article count before reload: ${articleCountBefore}`);
+    expect(articleBefore).toBeTruthy();
+    expect(articleCountBefore).toBeGreaterThanOrEqual(1);
 
-      // Verify article exists
-      const articleCountBefore = await getLocalArticleCount(page);
-      const articleBefore = await getArticleFromDB(page, TEST_ARTICLE_SLUG);
-      console.log(`✅ Article count before reload: ${articleCountBefore}`);
-      expect(articleBefore).toBeTruthy();
-      expect(articleCountBefore).toBeGreaterThanOrEqual(1);
+    // ========================================
+    // STEP 2: Reload page and verify articles preserved
+    // ========================================
+    console.log("\n📱 Step 2: Reload page...");
 
-      // ========================================
-      // STEP 2: Reload page and verify articles preserved
-      // ========================================
-      console.log("\n📱 Step 2: Reload page...");
+    // Clear captured logs to see fresh logs after reload
+    logs.length = 0;
 
-      // Clear captured logs to see fresh logs after reload
-      logs.length = 0;
+    await page.reload();
+    await page.waitForLoadState("networkidle");
 
-      await page.reload();
-      await page.waitForLoadState("networkidle");
+    // Wait for RemoteStorage to be available again (reconnection happens automatically)
+    await waitForInPage(
+      page,
+      () => (window as unknown as { remoteStorage: { remote?: { connected?: boolean } } }).remoteStorage?.remote?.connected === true,
+      { timeout: 15000 }
+    ).catch(() => {
+      // If not connected after 15s, continue anyway - we can still check the logs
+      console.log("   Note: RemoteStorage may not have reconnected yet");
+    });
 
-      // Wait for RemoteStorage to be available again (reconnection happens automatically)
-      await waitForInPage(
-        page,
-        () => (window as unknown as { remoteStorage: { remote?: { connected?: boolean } } }).remoteStorage?.remote?.connected === true,
-        { timeout: 15000 }
-      ).catch(() => {
-        // If not connected after 15s, continue anyway - we can still check the logs
-        console.log("   Note: RemoteStorage may not have reconnected yet");
-      });
+    // Give sync a chance to process
+    await page.waitForTimeout(3000);
 
-      // Give sync a chance to process
-      await page.waitForTimeout(3000);
+    // ========================================
+    // STEP 3: Verify article still exists (not re-downloaded)
+    // ========================================
+    console.log("\n🔍 Step 3: Verify article preserved...");
 
-      // ========================================
-      // STEP 3: Verify article still exists (not re-downloaded)
-      // ========================================
-      console.log("\n🔍 Step 3: Verify article preserved...");
+    const articleCountAfter = await getLocalArticleCount(page);
+    const articleAfter = await getArticleFromDB(page, TEST_ARTICLE_SLUG);
 
-      const articleCountAfter = await getLocalArticleCount(page);
-      const articleAfter = await getArticleFromDB(page, TEST_ARTICLE_SLUG);
+    console.log(`   Article count after reload: ${articleCountAfter}`);
+    expect(articleAfter).toBeTruthy();
+    expect(articleCountAfter).toBeGreaterThanOrEqual(1);
 
-      console.log(`   Article count after reload: ${articleCountAfter}`);
-      expect(articleAfter).toBeTruthy();
-      expect(articleCountAfter).toBeGreaterThanOrEqual(1);
+    // Verify the test article specifically was NOT re-fetched (would indicate it was
+    // deleted then re-added rather than incrementally preserved).
+    const wasRefetched = await page.evaluate((slug) => {
+      const diag = (window as unknown as { __savrDiag?: Array<{ category: string; data: Record<string, unknown> }> }).__savrDiag ?? [];
+      return diag.some(
+        (e) => e.category === "db-put" && e.data.slug === slug && e.data.source === "reconcile"
+      );
+    }, TEST_ARTICLE_SLUG);
+    expect(wasRefetched).toBe(false);
 
-      // Verify the test article specifically was NOT re-fetched (would indicate it was
-      // deleted then re-added rather than incrementally preserved).
-      const wasRefetched = await page.evaluate((slug) => {
-        const diag = (window as unknown as { __savrDiag?: Array<{ category: string; data: Record<string, unknown> }> }).__savrDiag ?? [];
-        return diag.some(
-          (e) => e.category === "db-put" && e.data.slug === slug && e.data.source === "reconcile"
-        );
-      }, TEST_ARTICLE_SLUG);
-      expect(wasRefetched).toBe(false);
-
-      console.log("\n🎉 Test passed: Articles preserved on reload (incremental sync)!");
-    } finally {
-      // Cleanup
-      console.log("\n🧹 Cleaning up...");
-      try {
-        await clearAllArticles(page);
-      } catch (e) {
-        console.warn("Cleanup warning:", e);
-      }
-      console.log("✅ Cleanup completed");
-    }
+    console.log("\n🎉 Test passed: Articles preserved on reload (incremental sync)!");
   });
 });

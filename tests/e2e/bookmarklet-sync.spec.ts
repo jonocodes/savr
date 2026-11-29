@@ -8,10 +8,10 @@ import {
   verifyArticleFilesOnServer,
   deleteArticleFromStorage,
   deleteArticleFromDB,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -46,11 +46,10 @@ test.describe("Bookmarklet Server Sync", () => {
 
     // Connect to RemoteStorage
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 
-    // Clear all articles from server
-    await clearAllArticles(page);
   });
 
   test("should sync article to remote server before bookmarklet window closes", async ({

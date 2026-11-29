@@ -79,9 +79,9 @@ export function getWorkerToken(tokens: string[]): string {
  * Delete everything the running test's storage user holds under /savr/, over
  * plain HTTP against the storage server, and check nothing is left.
  *
- * Unlike `clearAllArticles`, this doesn't go through the app's sync, which can
- * time out under load and leave documents behind. Call it before any page
- * connects, so no browser holds a cached copy that could sync back.
+ * It doesn't go through the app's sync, which can time out under load and
+ * leave documents behind (#166). Call it at the start of a test, before any
+ * page connects, so no browser holds a cached copy that could sync back.
  */
 export async function emptyWorkerStorage(token: string): Promise<void> {
   // The storage server listens on localhost; this runs in Node, not the browser.
@@ -632,103 +632,5 @@ export async function clearLocalIndexedDB(page: Page): Promise<void> {
     if (!db) return;
     await db.articles.clear();
     console.log("Cleared all articles from local IndexedDB");
-  });
-}
-
-/**
- * Clear all articles from RemoteStorage and IndexedDB
- * Useful for cleaning up test state between tests
- */
-export async function clearAllArticles(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const rs = (window as any).remoteStorage;
-    if (!rs || !rs.remote || !rs.remote.connected) {
-      console.log("RemoteStorage not connected, skipping cleanup");
-      return;
-    }
-
-    const client = (window as any).remoteStorageClient;
-    if (!client) {
-      console.log("RemoteStorage client not found, skipping cleanup");
-      return;
-    }
-
-    try {
-      // Get all article directories
-      const listing = await client.getListing("saves/");
-
-      if (listing && typeof listing === "object") {
-        const slugs = Object.keys(listing);
-        console.log(`Clearing ${slugs.length} articles from RemoteStorage`);
-
-        // Delete each article directory
-        for (const slug of slugs) {
-          try {
-            await client.remove(`saves/${slug}/article.json`);
-            await client.remove(`saves/${slug}/`);
-            console.log(`Deleted article: ${slug}`);
-          } catch (err) {
-            console.warn(`Failed to delete article ${slug}:`, err);
-          }
-        }
-
-        // Trigger sync and wait for deletions to propagate to server
-        if (slugs.length > 0) {
-          console.log("Triggering sync to push deletions to server...");
-
-          // Trigger sync and wait for it to complete
-          await new Promise<void>((resolve) => {
-            let resolved = false;
-
-            const timeout = setTimeout(() => {
-              if (!resolved) {
-                resolved = true;
-                console.log("Sync timeout after 10 seconds, continuing...");
-                resolve();
-              }
-            }, 10000);
-
-            const onSyncDone = () => {
-              if (!resolved) {
-                resolved = true;
-                clearTimeout(timeout);
-                rs.removeEventListener("sync-done", onSyncDone);
-                console.log("Deletion sync completed");
-                // Add small buffer to ensure server has processed
-                setTimeout(resolve, 500);
-              }
-            };
-
-            rs.on("sync-done", onSyncDone);
-
-            // Trigger the sync
-            try {
-              rs.sync.sync();
-            } catch (err) {
-              console.warn("Error triggering sync:", err);
-              if (!resolved) {
-                resolved = true;
-                clearTimeout(timeout);
-                resolve();
-              }
-            }
-          });
-        }
-      }
-    } catch (error) {
-      console.warn("Error clearing RemoteStorage:", error);
-    }
-
-    // Clear IndexedDB
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const db = (window as any).savrDb;
-      if (db) {
-        await db.articles.clear();
-        console.log("Cleared all articles from IndexedDB");
-      }
-    } catch (error) {
-      console.warn("Error clearing IndexedDB:", error);
-    }
   });
 }

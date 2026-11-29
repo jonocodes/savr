@@ -65,12 +65,12 @@ Armadietto as `MAX_TEST_WORKERS`). `getWorkerStorageAddress()` and
 `getWorkerToken(RS_TOKENS)` pick the user from `test.info().parallelIndex`, the
 index that is unique among running workers. Don't key storage by `workerIndex`:
 a restarted worker gets a new one, and two running workers could then share a
-user (#166). Specs that run on the same worker do share its user, so a spec that
-needs an empty store should call `emptyWorkerStorage(token)` before any page
+user (#166). Specs that run on the same worker do share its user, so every test
+that connects to storage starts with `emptyWorkerStorage(token)`, before any page
 connects. It deletes everything under `/savr/` over HTTP and checks nothing is
-left. `clearAllArticles(page)` (clear through the app's sync after connecting)
-is still fine for single-browser specs, but it can leave documents behind when
-sync times out under load, which a second browser then picks up.
+left, so tests don't clean up after themselves. Don't clear through the app's
+sync instead: it can time out under load, leaving documents behind and eating
+the test's time budget.
 
 ### Writing specs under the Content-Security-Policy
 
