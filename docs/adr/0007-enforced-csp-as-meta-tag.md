@@ -10,16 +10,16 @@ Savr is a static app hosted on savr.link (Netlify) and self-hosted on arbitrary 
 
 ## Decision
 
-- **Where:** `vite build` writes the policy into `index.html` as a `<meta http-equiv="Content-Security-Policy">` tag, built from the `VITE_*` env by `lib/src/csp.ts`. A meta tag works on every host with no server config. The one directive a meta tag can't carry, `frame-ancestors 'none'`, is sent as a header on savr.link (`public/_headers`).
+- **Where:** `vite build` writes the policy into `index.html` as a `<meta http-equiv="Content-Security-Policy">` tag, built from the `VITE_*` env by `lib/src/csp.ts`. A meta tag works on every host with no server config.
 - **What it protects:** script execution. `script-src` is `'self'` (plus the GoatCounter script origin only when `VITE_GOATCOUNTER_URL` is set): no inline script, inline handlers, `javascript:` URLs or `eval`.
-- **What it doesn't:** exfiltration. `connect-src` must allow any `https:`/`http:` endpoint, so `img-src`/`media-src` stay open too; closing them would protect nothing.
-- **`frame-src`** lists exactly the video-embed hosts the article sanitiser keeps (`ALLOWED_VIDEO_EMBED_REGEX`), plus `blob:` for PDFs. A unit test keeps the two in step.
+- **Only `script-src` is strict.** Every other source list is open to `https:` (and `data:`/`blob:`/`http:` where needed): images, media, styles, fonts and frames can't run script in Savr's origin (a cross-origin frame can't read its storage), and allowlists there would only break future features such as new embed types. `connect-src` must reach user-configured endpoints anyway, so the policy doesn't try to stop exfiltration.
+- **No `frame-ancestors`:** other sites (a dashboard, say) can still frame Savr. Clickjacking is accepted as the cost of keeping that open.
 - **No `base-uri`:** documents made with `DOMParser` inherit the page's policy, and ingestion gives each parsed article a `<base>` of its URL so Readability resolves relative links and images. `base-uri 'self'` broke that.
 - **Rollout:** enforced directly rather than via a Report-Only period. Instead, every e2e spec fails on any logged CSP violation (`tests/e2e/fixtures.ts`), and the whole suite, including the extension and bookmarklet specs, passed under the enforced policy before it shipped.
 
 ## Consequences
 
-- New features that need inline script, `eval`, a third-party script, or a new frame host must change `lib/src/csp.ts` (and its tests) deliberately. The browser console names the refusing directive.
+- New features that need inline script (including dev tooling such as `@vitejs/plugin-react`'s Fast Refresh preamble), `eval`, WebAssembly, `blob:` workers or a third-party script must change `lib/src/csp.ts` (and its tests) deliberately. The browser console names the refusing directive.
+- A compromised npm dependency is bundled into Savr's own scripts and is not stopped by the policy.
 - E2E specs take `test` from `tests/e2e/fixtures.ts` and poll with `waitForInPage`, because Playwright's `page.waitForFunction` evaluates its predicate with `eval` inside the page. ESLint enforces both.
 - MUI requires `style-src 'unsafe-inline'`; style injection stays possible.
-- Self-hosters behind a server that can set headers should add `frame-ancestors 'none'` themselves.

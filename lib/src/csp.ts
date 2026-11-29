@@ -21,48 +21,28 @@ function thirdPartyScriptOrigins(env: Env): string[] {
   return [new URL(scriptUrl).origin];
 }
 
-/**
- * Hosts whose video embeds survive article sanitising: the hosts matched by
- * `ALLOWED_VIDEO_EMBED_REGEX` in src/utils/article/sanitize.ts (csp.test.ts
- * keeps the two in step). Scheme-less, so an embed loads over the page's own
- * scheme or an upgrade of it. The regex is unanchored; this list is the
- * browser-enforced backstop that only these exact hosts can be framed.
- */
-const VIDEO_EMBED_HOSTS = [
-  "youtube.com",
-  "www.youtube.com",
-  "youtube-nocookie.com",
-  "www.youtube-nocookie.com",
-  "dailymotion.com",
-  "www.dailymotion.com",
-  "player.vimeo.com",
-  "v.qq.com",
-  "archive.org",
-  "www.archive.org",
-  "upload.wikimedia.org",
-  "player.twitch.tv",
-];
-
 /** The policy for a build configured by `env` (Vite's `VITE_*` variables). */
 export function buildContentSecurityPolicy(env: Env): string {
   const directives: [string, string[]][] = [
     ["default-src", ["'self'"]],
     // The point of the policy: no inline script, no eval, nothing injected.
     ["script-src", ["'self'", ...thirdPartyScriptOrigins(env)]],
+    // Everything below stays open on purpose: none of it can run script in
+    // Savr's origin, and allowlists would only break future features.
     // remoteStorage servers, CORS proxies and LLM endpoints are user-configured,
-    // so this can't be an allowlist; http: covers local model servers. Data can
-    // therefore leave by fetch, which is why the media sources below stay open
-    // too: closing them would protect nothing.
+    // so this can't be an allowlist; http: covers local model servers.
     ["connect-src", ["'self'", "https:", "http:", "data:", "blob:"]],
     // Saved images are data: URLs; image and PDF articles are blob: URLs; the
     // "original" view can still reference remote images.
     ["img-src", ["'self'", "data:", "blob:", "https:", "http:"]],
     ["media-src", ["'self'", "data:", "blob:", "https:", "http:"]],
-    // MUI (emotion) injects <style> elements at runtime.
-    ["style-src", ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"]],
-    ["font-src", ["'self'", "data:", "https://fonts.gstatic.com"]],
-    // blob: is a saved PDF, shown in the browser's own viewer.
-    ["frame-src", ["blob:", ...VIDEO_EMBED_HOSTS]],
+    // MUI (emotion) injects <style> elements at runtime; https: covers Google
+    // Fonts and an article's own stylesheets and fonts.
+    ["style-src", ["'self'", "'unsafe-inline'", "https:"]],
+    ["font-src", ["'self'", "data:", "https:"]],
+    // blob: is a saved PDF in the browser's own viewer; https: is any embed the
+    // article sanitiser keeps. A cross-origin frame can't read Savr's storage.
+    ["frame-src", ["blob:", "https:"]],
     ["worker-src", ["'self'"]],
     ["object-src", ["'none'"]],
     // No base-uri: documents parsed with DOMParser inherit this policy, and
@@ -78,8 +58,7 @@ export function buildContentSecurityPolicy(env: Env): string {
  * Add the policy to a page as a `<meta http-equiv>` tag at the top of `<head>`
  * (after `<meta charset>`, which must stay within the first 1024 bytes), so it
  * governs every resource the page loads. A meta tag works on every host
- * (Netlify, Docker, any static server); it can't carry `frame-ancestors`, which
- * savr.link sets as a header instead (public/_headers).
+ * (Netlify, Docker, any static server).
  */
 export function injectCspMeta(html: string, policy: string): string {
   const head = /<head[^>]*>/i.exec(html);

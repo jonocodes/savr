@@ -1,5 +1,4 @@
 import { buildContentSecurityPolicy, injectCspMeta } from "../src/csp";
-import { isAllowedVideoEmbed } from "~/utils/article/sanitize";
 
 /** The source list of one directive, e.g. `directive(policy, "script-src")`. */
 function directive(policy: string, name: string): string[] | undefined {
@@ -48,25 +47,10 @@ describe("buildContentSecurityPolicy", () => {
       expect(frameSrc).toContain("blob:");
     });
 
-    it.each([
-      "https://www.youtube.com/embed/abc",
-      "https://youtube.com/embed/abc",
-      "https://www.youtube-nocookie.com/embed/abc",
-      "https://player.vimeo.com/video/1",
-      "https://www.dailymotion.com/embed/video/x1",
-      "https://v.qq.com/txp/iframe/player.html?vid=1",
-      "https://archive.org/embed/item",
-      "https://upload.wikimedia.org/wikipedia/commons/x.webm",
-      "https://player.twitch.tv/?video=1",
-    ])("allows the video embed the sanitiser keeps: %s", (src) => {
-      expect(isAllowedVideoEmbed(src)).toBe(true);
-      expect(frameSrc).toContain(new URL(src).host);
-    });
-
-    it("allows no frame host the sanitiser would drop", () => {
-      const hosts = frameSrc.filter((s) => s !== "blob:");
-      expect(hosts.length).toBeGreaterThan(0);
-      for (const host of hosts) expect(isAllowedVideoEmbed(`https://${host}/embed/x`)).toBe(true);
+    it("lets an article embed a frame from any https site", () => {
+      // A cross-origin frame can't read Savr's storage, so an allowlist would
+      // only break new embed types; the sanitiser decides which embeds survive.
+      expect(frameSrc).toContain("https:");
     });
   });
 
@@ -87,13 +71,13 @@ describe("buildContentSecurityPolicy", () => {
       );
     });
 
-    it("loads the Google Fonts stylesheet and font files, and MUI's injected styles", () => {
+    it("loads stylesheets and fonts from any https origin, and MUI's injected styles", () => {
+      // Covers Google Fonts and an article's own stylesheets and fonts in the
+      // "original" view. Styles can't run script, so this costs no protection.
       expect(directive(policy, "style-src")).toEqual(
-        expect.arrayContaining(["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"])
+        expect.arrayContaining(["'self'", "'unsafe-inline'", "https:"])
       );
-      expect(directive(policy, "font-src")).toEqual(
-        expect.arrayContaining(["'self'", "https://fonts.gstatic.com"])
-      );
+      expect(directive(policy, "font-src")).toEqual(expect.arrayContaining(["'self'", "data:", "https:"]));
     });
   });
 

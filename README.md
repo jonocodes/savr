@@ -269,17 +269,17 @@ The policy is a `<meta http-equiv="Content-Security-Policy">` tag that `vite bui
 | `script-src` | `'self'` (+ the GoatCounter script origin when `VITE_GOATCOUNTER_URL` is set) | The point of the policy |
 | `connect-src` | `'self' https: http: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers |
 | `img-src`, `media-src` | `'self' data: blob: https: http:` | Saved images are `data:` URLs; image and PDF articles are `blob:` URLs |
-| `style-src` | `'self' 'unsafe-inline'` + Google Fonts | MUI injects `<style>` elements at runtime |
-| `font-src` | `'self' data:` + Google Fonts | |
-| `frame-src` | `blob:` + the video hosts articles may embed | PDFs open in the browser's viewer; only YouTube, Vimeo, Dailymotion, Tencent Video (v.qq.com), Twitch, archive.org and Wikimedia embeds are kept (the same list the article sanitiser uses) |
+| `style-src` | `'self' 'unsafe-inline' https:` | MUI injects `<style>` elements at runtime; Google Fonts and an article's own stylesheets |
+| `font-src` | `'self' data: https:` | Google Fonts and an article's own fonts |
+| `frame-src` | `blob: https:` | PDFs open in the browser's viewer; video embeds are whatever the article sanitiser keeps. A frame from another site can't read Savr's storage |
 | `worker-src` | `'self'` | The PWA service worker |
 | `object-src` | `'none'` | |
 | `form-action` | `'self'` | |
 | `base-uri` | not set | Pages parsed while saving inherit the policy, and Savr gives each a `<base>` of the article's URL so relative links and images resolve. `script-src` already stops a foreign `<base>` from loading scripts |
 
-Because data can still leave through `fetch` to any https endpoint, the policy doesn't try to stop exfiltration; it stops injected script from running in the first place. Bookmarklets are unaffected: they run in the page you're saving, not in Savr.
+Only `script-src` is strict; everything else is deliberately open, because none of it can run script in Savr's origin and allowlists would only break future features. So the policy doesn't stop data leaving (it can't: `connect-src` must reach your own endpoints); it stops injected script from running in the first place. It also doesn't cover a compromised npm dependency, which is bundled into Savr's own scripts. Bookmarklets are unaffected: they run in the page you're saving, not in Savr.
 
-A meta tag can't set `frame-ancestors`, so savr.link also sends `Content-Security-Policy: frame-ancestors 'none'` as a header ([`public/_headers`](public/_headers), Netlify), which stops other sites from framing Savr. If your server can set headers, add the same one.
+Things that need a change to `lib/src/csp.ts`: any third-party or inline script (including tooling that injects one, such as `@vitejs/plugin-react`'s Fast Refresh preamble), `eval`, WebAssembly (`'wasm-unsafe-eval'`) and workers from `blob:` URLs.
 
 If you change Savr and something is blocked, the browser console says which directive refused it, and the e2e suite fails on any violation (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). The reasoning is recorded in [ADR 0007](docs/adr/0007-enforced-csp-as-meta-tag.md).
 
