@@ -40,11 +40,13 @@ import {
   getProviderConfig,
   getEffectiveSummaryModel,
   type SummarizationProgress,
+  type SummaryResult,
 } from "~/utils/ai/summarization";
 import { db } from "~/utils/db";
 import { normalizeUrl } from "~/utils/net/url";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import ProxyHealthBanner from "./ProxyHealthBanner";
+import SummaryWarnings from "./SummaryWarnings";
 import { useSnackbar } from "notistack";
 import { ingestHtml, ingestPdf, ingestImage } from "lib/src/ingestion";
 import { trackCapture } from "~/utils/telemetry";
@@ -72,9 +74,9 @@ export default function SubmitScreen() {
   const [detectedType, setDetectedType] = useState<"text/html" | "text/markdown" | "text/plain" | null>(null);
   const [ingestPercent, setIngestPercent] = useState<number>(0);
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
-  const [testSummary, setTestSummary] = useState<string | null>(null);
+  const [testSummary, setTestSummary] = useState<SummaryResult | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [_summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
+  const [summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
   const [showPreview, setShowPreview] = useState(true);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
 
@@ -379,7 +381,6 @@ export default function SubmitScreen() {
 
     setIsSummarizing(true);
     setTestSummary(null);
-    setSummaryProgress({ status: "summarizing" });
 
     try {
       // Determine the actual content type and convert if needed
@@ -399,7 +400,7 @@ export default function SubmitScreen() {
         return;
       }
 
-      const summary = await summarizeText(
+      const result = await summarizeText(
         plainText,
         buildSummarySettings(),
         provider,
@@ -411,7 +412,7 @@ export default function SubmitScreen() {
         baseUrl,
       );
 
-      setTestSummary(summary);
+      setTestSummary(result);
       setSummaryProgress(null);
     } catch (error) {
       console.error("Failed to generate test summary:", error);
@@ -745,7 +746,9 @@ export default function SubmitScreen() {
         {isSummarizing && (
           <Box sx={{ mt: 2 }}>
             <Typography variant="body2" color="text.secondary" gutterBottom>
-              {t("submit.generatingSummary")}
+              {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
+                ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
+                : t("submit.generatingSummary")}
             </Typography>
             <LinearProgress />
           </Box>
@@ -766,7 +769,8 @@ export default function SubmitScreen() {
                 "& h1, & h2, & h3, & h4": { mt: 1.5, mb: 0.5, fontWeight: 600 },
               }}
             >
-              <ReactMarkdown>{testSummary}</ReactMarkdown>
+              <SummaryWarnings coverage={testSummary.coverage} cutOff={testSummary.cutOff} />
+              <ReactMarkdown>{testSummary.summary}</ReactMarkdown>
             </Box>
           </Paper>
         )}
