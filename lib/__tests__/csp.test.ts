@@ -139,6 +139,11 @@ describe("injectCspMeta", () => {
     expect(out.indexOf(meta)).toBeGreaterThan(out.indexOf("<head>"));
   });
 
+  it("keeps <meta charset> first, inside the 1024 bytes browsers scan for it", () => {
+    const out = injectCspMeta(html, "default-src 'self'");
+    expect(out.indexOf("<meta charset")).toBeLessThan(out.indexOf("Content-Security-Policy"));
+  });
+
   it("refuses a page with no <head> rather than silently shipping without a policy", () => {
     expect(() => injectCspMeta("<p>hi</p>", "default-src 'self'")).toThrow(/head/);
   });

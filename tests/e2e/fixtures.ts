@@ -1,4 +1,18 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+
+/**
+ * Collect the Content-Security-Policy violations any page in `context` logs,
+ * into the returned (live) array.
+ */
+export function watchCspViolations(context: BrowserContext): string[] {
+  const violations: string[] = [];
+  context.on("console", (message) => {
+    if (/Content Security Policy/.test(message.text())) {
+      violations.push(`${message.page()?.url() ?? "(no page)"}: ${message.text()}`);
+    }
+  });
+  return violations;
+}
 
 /**
  * The e2e `test`, with one addition: a test fails if any page in its browser
@@ -7,19 +21,14 @@ import { test as base, expect, type Page } from "@playwright/test";
  * spec that triggers violations on purpose opts out with
  * `test.use({ allowCspViolations: true })`.
  *
- * Contexts a test creates itself (`browser.newContext()`, the extension spec's
- * persistent context) aren't watched.
+ * Contexts a test creates itself (`browser.newContext()`, a persistent
+ * context) aren't watched; call `watchCspViolations` on them.
  */
 export const test = base.extend<{ allowCspViolations: boolean; cspGuard: void }>({
   allowCspViolations: [false, { option: true }],
   cspGuard: [
     async ({ context, allowCspViolations }, use) => {
-      const violations: string[] = [];
-      context.on("console", (message) => {
-        if (/Content Security Policy/.test(message.text())) {
-          violations.push(`${message.page()?.url() ?? "(no page)"}: ${message.text()}`);
-        }
-      });
+      const violations = watchCspViolations(context);
       await use();
       if (!allowCspViolations) {
         expect(violations, "pages logged Content-Security-Policy violations").toEqual([]);

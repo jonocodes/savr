@@ -265,19 +265,23 @@ The policy is a `<meta http-equiv="Content-Security-Policy">` tag that `vite bui
 
 | Directive | Allows | Why |
 | --- | --- | --- |
+| `default-src` | `'self'` | Anything not listed below |
 | `script-src` | `'self'` (+ the GoatCounter script origin when `VITE_GOATCOUNTER_URL` is set) | The point of the policy |
 | `connect-src` | `'self' https: http: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers |
 | `img-src`, `media-src` | `'self' data: blob: https: http:` | Saved images are `data:` URLs; image and PDF articles are `blob:` URLs |
 | `style-src` | `'self' 'unsafe-inline'` + Google Fonts | MUI injects `<style>` elements at runtime |
 | `font-src` | `'self' data:` + Google Fonts | |
-| `frame-src` | `blob:` + the video hosts articles may embed | PDFs open in the browser's viewer; only YouTube, Vimeo, Dailymotion, Twitch, archive.org and Wikimedia embeds are kept (the same list the article sanitiser uses) |
+| `frame-src` | `blob:` + the video hosts articles may embed | PDFs open in the browser's viewer; only YouTube, Vimeo, Dailymotion, Tencent Video (v.qq.com), Twitch, archive.org and Wikimedia embeds are kept (the same list the article sanitiser uses) |
+| `worker-src` | `'self'` | The PWA service worker |
 | `object-src` | `'none'` | |
+| `form-action` | `'self'` | |
+| `base-uri` | not set | Pages parsed while saving inherit the policy, and Savr gives each a `<base>` of the article's URL so relative links and images resolve. `script-src` already stops a foreign `<base>` from loading scripts |
 
 Because data can still leave through `fetch` to any https endpoint, the policy doesn't try to stop exfiltration; it stops injected script from running in the first place. Bookmarklets are unaffected: they run in the page you're saving, not in Savr.
 
 A meta tag can't set `frame-ancestors`, so savr.link also sends `Content-Security-Policy: frame-ancestors 'none'` as a header ([`public/_headers`](public/_headers), Netlify), which stops other sites from framing Savr. If your server can set headers, add the same one.
 
-If you change Savr and something is blocked, the browser console says which directive refused it, and the e2e suite fails on any violation (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
+If you change Savr and something is blocked, the browser console says which directive refused it, and the e2e suite fails on any violation (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). The reasoning is recorded in [ADR 0007](docs/adr/0007-enforced-csp-as-meta-tag.md).
 
 # Privacy & telemetry
 

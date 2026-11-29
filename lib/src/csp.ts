@@ -75,15 +75,17 @@ export function buildContentSecurityPolicy(env: Env): string {
 }
 
 /**
- * Add the policy to a page as a `<meta http-equiv>` tag, first in `<head>`, so
- * it governs every resource the page loads. A meta tag works on every host
+ * Add the policy to a page as a `<meta http-equiv>` tag at the top of `<head>`
+ * (after `<meta charset>`, which must stay within the first 1024 bytes), so it
+ * governs every resource the page loads. A meta tag works on every host
  * (Netlify, Docker, any static server); it can't carry `frame-ancestors`, which
  * savr.link sets as a header instead (public/_headers).
  */
 export function injectCspMeta(html: string, policy: string): string {
   const head = /<head[^>]*>/i.exec(html);
   if (!head) throw new Error("injectCspMeta: the page has no <head> to carry the policy");
-  const at = head.index + head[0].length;
+  const charset = /^\s*<meta charset[^>]*>/i.exec(html.slice(head.index + head[0].length));
+  const at = head.index + head[0].length + (charset ? charset[0].length : 0);
   const meta = `\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`;
   return html.slice(0, at) + meta + html.slice(at);
 }

@@ -68,7 +68,9 @@ and every spec runs under it. Two rules follow, both enforced by ESLint in `test
   Its auto fixture fails a test whose browser context logs any CSP violation, so a
   feature the policy breaks shows up as a failing spec. A spec that triggers
   violations on purpose opts out with `test.use({ allowCspViolations: true })`.
-  Contexts a spec creates itself (`browser.newContext()`) aren't watched.
+  Contexts a spec creates itself (`browser.newContext()`, the extension spec's
+  persistent context) aren't watched automatically; call `watchCspViolations(context)`
+  on them, as `extension-save.spec.ts` does.
 - Poll the page with `waitForInPage(page, fn, { arg, timeout })` from the same
   file, not `page.waitForFunction`: Playwright compiles a waitForFunction predicate
   with `eval` inside the page, which the policy refuses. `page.evaluate` isn't
