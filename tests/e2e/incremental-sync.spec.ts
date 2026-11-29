@@ -110,8 +110,8 @@ test.describe("Incremental Sync", () => {
       await page.goto("/");
       await page.waitForLoadState("networkidle");
 
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-      await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page);
       console.log("✅ Connected to RemoteStorage");
 

@@ -47,9 +47,9 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       await page1.waitForLoadState("networkidle");
       console.log("✅ Browser 1: App loaded");
 
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
       console.log("🔗 Browser 1: Connecting to RemoteStorage...");
-      await connectToRemoteStorage(page1, getWorkerStorageAddress(test.info().workerIndex), token);
+      await connectToRemoteStorage(page1, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page1);
       console.log("✅ Browser 1: RemoteStorage connected and synced");
 
@@ -60,7 +60,7 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       console.log("✅ Browser 2: App loaded");
 
       console.log("🔗 Browser 2: Connecting to RemoteStorage...");
-      await connectToRemoteStorage(page2, getWorkerStorageAddress(test.info().workerIndex), token);
+      await connectToRemoteStorage(page2, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page2);
       console.log("✅ Browser 2: RemoteStorage connected and synced");
 

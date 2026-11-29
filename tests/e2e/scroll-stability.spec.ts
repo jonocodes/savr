@@ -281,8 +281,8 @@ test.describe("Article scroll position stability", () => {
   });
 
   test("sync connected, resumed article — remote progress write in flight", async ({ page }) => {
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 
     await seedArticle(page, { progress: 45, withImages: false });
@@ -382,9 +382,9 @@ test.describe("Article scroll position stability", () => {
    * ArticleScreen re-renders with a progress value that disagrees with where
    * the reader actually is.
    */
-  test("second device writes progress while reading", async ({ browser }, testInfo) => {
-    const token = getWorkerToken(testEnv.RS_TOKENS, testInfo.workerIndex);
-    const address = getWorkerStorageAddress(testInfo.workerIndex);
+  test("second device writes progress while reading", async ({ browser }) => {
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    const address = getWorkerStorageAddress();
 
     const readerCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },

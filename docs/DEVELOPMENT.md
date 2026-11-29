@@ -59,6 +59,19 @@ colliding or killing each other's servers.
 `getWorkerStorageAddress()`, and `getContentServerUrl()` so specs read the
 actual ports from the environment instead of hardcoding them.
 
+**One storage user per worker.** Global setup creates one Armadietto user per
+worker (`testuser0` … `testuser{N-1}`, N = Playwright's worker count, passed to
+Armadietto as `MAX_TEST_WORKERS`). `getWorkerStorageAddress()` and
+`getWorkerToken(RS_TOKENS)` pick the user from `test.info().parallelIndex`, the
+index that is unique among running workers. Don't key storage by `workerIndex`:
+a restarted worker gets a new one, and two running workers could then share a
+user (#166). Specs that run on the same worker do share its user, so a spec that
+needs an empty store should call `emptyWorkerStorage(token)` before any page
+connects. It deletes everything under `/savr/` over HTTP and checks nothing is
+left. `clearAllArticles(page)` (clear through the app's sync after connecting)
+is still fine for single-browser specs, but it can leave documents behind when
+sync times out under load, which a second browser then picks up.
+
 ### Writing specs under the Content-Security-Policy
 
 The app enforces a Content-Security-Policy (#149, see README "Content-Security-Policy"),

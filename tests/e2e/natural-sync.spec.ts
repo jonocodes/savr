@@ -38,8 +38,8 @@ test.describe("Natural sync (no manual trigger)", () => {
     const page2 = await context2.newPage();
 
     try {
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-      const storageAddress = getWorkerStorageAddress(test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      const storageAddress = getWorkerStorageAddress();
 
       // ── Browser 1 setup ──
       await page1.goto("/");
