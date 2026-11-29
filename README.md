@@ -114,9 +114,12 @@ savrWindow.postMessage({
   action: "savr-raw",
   content,                 // the extracted text/HTML/markdown
   contentType: "text/plain", // or text/html, text/markdown, auto
-  title, author, url,      // metadata stored as-is
+  title, author,           // metadata stored as-is
+  url: location.href,      // must be on the posting page's own origin
 }, savrOrigin);
 ```
+
+Savr only accepts a delivered page (`savr-raw`, or the regular bookmarklet's `savr-html`) whose `url` is an http(s) URL on the same origin as the page that posts it, so a page can save itself but cannot save content under another site's address. Only the browser extension, whose bridge posts from inside Savr's own tab, is exempt. Articles only ever store, link and open http(s) URLs (plus the `file://` names of uploads, which are never opened).
 
 A working example lives in [`browser-extension/youtube-transcript.js`](browser-extension/youtube-transcript.js) — the YouTube transcript extractor. It is the single source of truth for that extraction: the browser extension serializes the same function into YouTube tabs, and the app's build wraps it into the Savr bookmarklet shown on the Preferences screen (the bookmarklet's `SAVR_ORIGIN` placeholder is substituted with the app's origin at runtime). Edit it there if you need to change the extraction.
 
@@ -215,7 +218,9 @@ OK, I lied. You do need to use a CORS proxy server to help fetch new articles, b
 
 # Current state of the project
 
-Basic features have been implemented, but I would consider this in a beta stage. While in the 0.x version number range, features will be stabilizing, along with the API contract and database schema.
+Basic features have been implemented, but I would consider this in a beta stage. Features will be stabilizing, along with the API contract and database schema.
+
+The app has no version numbers: it deploys continuously from `main`, and a build is identified by its UTC build time, shown as **Deployed** in Preferences and recorded on every article it saves (`ingestPlatform: "typescript/web (2026-11-13T04:12:09Z)"`). [CHANGELOG.md](CHANGELOG.md) is dated to match. The browser extension is versioned separately, because extension stores require it.
 
 # Development
 
@@ -253,6 +258,32 @@ To run one spec or forward Playwright filters:
 All content is stored locally on your device. Savr has no server side storage. This makes it so we don't need to host any data, and so it can more simply be hosted by you if you want.
 
 This also make it such that there is no login or account creation to use Savr. If you decide to synchronize your data across devices you will need to bring a cloud service. But that authentication is brokered through your browser and does not go through Savr's servers. In the browser your are authenticating directly to the cloud provider only.
+
+## Content-Security-Policy
+
+Savr keeps your storage token, LLM API keys and proxy token in the browser's localStorage, where any script running on Savr's page could read them. So the app ships an enforced Content-Security-Policy that lets only Savr's own scripts run: no inline `<script>`, no inline event handlers, no `javascript:` URLs, no `eval`, and no scripts from other sites (except the telemetry tracker on builds where telemetry is configured).
+
+The policy is a `<meta http-equiv="Content-Security-Policy">` tag that `vite build` writes into `index.html` (source: [`lib/src/csp.ts`](lib/src/csp.ts)), so **a self-hosted build gets it on any static server with no server configuration**. What it allows, and why:
+
+| Directive | Allows | Why |
+| --- | --- | --- |
+| `default-src` | `'self'` | Anything not listed below |
+| `script-src` | `'self'` (+ the GoatCounter script origin when `VITE_GOATCOUNTER_URL` is set) | The point of the policy |
+| `connect-src` | `'self' https: http: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers |
+| `img-src`, `media-src` | `'self' data: blob: https: http:` | Saved images are `data:` URLs; image and PDF articles are `blob:` URLs |
+| `style-src` | `'self' 'unsafe-inline' https:` | MUI injects `<style>` elements at runtime; Google Fonts and an article's own stylesheets |
+| `font-src` | `'self' data: https:` | Google Fonts and an article's own fonts |
+| `frame-src` | `blob: https:` | PDFs open in the browser's viewer; video embeds are whatever the article sanitiser keeps. A frame from another site can't read Savr's storage |
+| `worker-src` | `'self'` | The PWA service worker |
+| `object-src` | `'none'` | |
+| `form-action` | `'self'` | |
+| `base-uri` | not set | Pages parsed while saving inherit the policy, and Savr gives each a `<base>` of the article's URL so relative links and images resolve. `script-src` already stops a foreign `<base>` from loading scripts |
+
+Only `script-src` is strict; everything else is deliberately open, because none of it can run script in Savr's origin and allowlists would only break future features. So the policy doesn't stop data leaving (it can't: `connect-src` must reach your own endpoints); it stops injected script from running in the first place. It also doesn't cover a compromised npm dependency, which is bundled into Savr's own scripts. Bookmarklets are unaffected: they run in the page you're saving, not in Savr.
+
+Things that need a change to `lib/src/csp.ts`: any third-party or inline script (including tooling that injects one, such as `@vitejs/plugin-react`'s Fast Refresh preamble), `eval`, WebAssembly (`'wasm-unsafe-eval'`) and workers from `blob:` URLs.
+
+If you change Savr and something is blocked, the browser console says which directive refused it, and the e2e suite fails on any violation (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). The reasoning is recorded in [ADR 0007](docs/adr/0007-enforced-csp-as-meta-tag.md).
 
 # Privacy & telemetry
 

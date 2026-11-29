@@ -13,7 +13,8 @@
  *    total > 0 after settling means an article is stuck in a fetch-fail loop.
  */
 
-import { test, expect, Page } from "@playwright/test";
+import { Page } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   getWorkerStorageAddress,
@@ -80,7 +81,8 @@ test.describe("Sync loop regression", () => {
     await seedArticles(page, 5);
 
     // Wait for first sync to settle: progress event with isSyncing: false
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => {
         const diag = (window as unknown as { __savrDiag?: DiagEvent[] }).__savrDiag ?? [];
         return diag.some((e) => e.category === "progress" && e.data.isSyncing === false);

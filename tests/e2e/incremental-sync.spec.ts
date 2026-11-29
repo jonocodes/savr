@@ -1,4 +1,5 @@
-import { test, expect, Page } from "@playwright/test";
+import { Page } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -148,7 +149,8 @@ test.describe("Incremental Sync", () => {
       await page.waitForLoadState("networkidle");
 
       // Wait for RemoteStorage to be available again (reconnection happens automatically)
-      await page.waitForFunction(
+      await waitForInPage(
+        page,
         () => (window as unknown as { remoteStorage: { remote?: { connected?: boolean } } }).remoteStorage?.remote?.connected === true,
         { timeout: 15000 }
       ).catch(() => {
