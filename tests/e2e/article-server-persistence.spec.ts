@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -149,7 +149,8 @@ test.describe("Article Server Persistence", () => {
     await page.waitForLoadState("networkidle");
 
     // Wait for RemoteStorage to reinitialize
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -375,7 +376,8 @@ test.describe("Article Server Persistence", () => {
     console.log("✅ Archive clicked");
 
     // Wait for article to be archived (it should disappear from unread list or show archived state)
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       async () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const db = (window as any).savrDb;
@@ -490,7 +492,8 @@ test.describe("Article Server Persistence", () => {
     await page.waitForLoadState("networkidle");
 
     // Wait for RemoteStorage to reinitialize
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -622,7 +625,8 @@ test.describe("Article Server Persistence", () => {
     await page.waitForLoadState("networkidle");
 
     // Wait for RemoteStorage to reinitialize
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );

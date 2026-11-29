@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import { getAppOrigin, getArticleFromDB, getContentServerUrl } from "./utils/remotestorage-helper";
 
 /**
@@ -28,7 +29,7 @@ async function deliverFromPage(page: Page, payloads: { url: string; html: string
   // last one wins, which would hide an accepted hostile payload behind the
   // legitimate one. Post once Savr can ingest, so the first accepted payload
   // is the one saved.
-  await app.waitForFunction(() => Boolean((window as { remoteStorageClient?: unknown }).remoteStorageClient));
+  await waitForInPage(app, () => Boolean((window as { remoteStorageClient?: unknown }).remoteStorageClient));
   await expect(app.locator('[role="dialog"]').first()).toBeVisible();
   await app.waitForTimeout(500);
   await page.evaluate((payloads) => {
@@ -48,7 +49,7 @@ async function articleUrls(app: Page): Promise<(string | null)[]> {
 test.describe("Delivered pages (GHSA-cwwx-38cm-37px)", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
-    await page.waitForFunction(() => Boolean((window as Win).savrDb));
+    await waitForInPage(page, () => Boolean((window as Win).savrDb));
     await page.evaluate(async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (window as any).savrDb.delete();
@@ -56,7 +57,7 @@ test.describe("Delivered pages (GHSA-cwwx-38cm-37px)", () => {
     });
     // Deleting closes the database; reload so the app opens a fresh one.
     await page.reload();
-    await page.waitForFunction(() => Boolean((window as Win).savrDb));
+    await waitForInPage(page, () => Boolean((window as Win).savrDb));
   });
 
   for (const [label, hostileUrl] of [

@@ -33,9 +33,9 @@ test-workers:
 test-extension:
     node --test scripts/extension-release.test.mjs
 
-# Runs a real `vite build` and checks the build timestamp is baked in (#68)
+# Runs real `vite build`s: the build timestamp is baked in (#68) and index.html carries the CSP (#149)
 test-build:
-    node --test scripts/build-stamp.test.mjs
+    node --test scripts/build-stamp.test.mjs scripts/csp-build.test.mjs
 
 # AMO's rules for unlisted (self-hosted) Firefox add-ons
 lint-extension:

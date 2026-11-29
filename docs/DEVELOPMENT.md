@@ -59,6 +59,23 @@ colliding or killing each other's servers.
 `getWorkerStorageAddress()`, and `getContentServerUrl()` so specs read the
 actual ports from the environment instead of hardcoding them.
 
+### Writing specs under the Content-Security-Policy
+
+The app enforces a Content-Security-Policy (#149, see README "Content-Security-Policy"),
+and every spec runs under it. Two rules follow, both enforced by ESLint in `tests/e2e/`:
+
+- Import `test` (and `expect`) from `tests/e2e/fixtures.ts`, not `@playwright/test`.
+  Its auto fixture fails a test whose browser context logs any CSP violation, so a
+  feature the policy breaks shows up as a failing spec. A spec that triggers
+  violations on purpose opts out with `test.use({ allowCspViolations: true })`.
+  Contexts a spec creates itself (`browser.newContext()`, the extension spec's
+  persistent context) aren't watched automatically; call `watchCspViolations(context)`
+  on them, as `extension-save.spec.ts` does.
+- Poll the page with `waitForInPage(page, fn, { arg, timeout })` from the same
+  file, not `page.waitForFunction`: Playwright compiles a waitForFunction predicate
+  with `eval` inside the page, which the policy refuses. `page.evaluate` isn't
+  affected.
+
 ### Testing with git worktrees
 
 - Run tests via `npm run test:e2e` (or the docker variant) from **each**
@@ -118,6 +135,7 @@ rm -f tests/e2e/.test-env.json
 | `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Serial |
 | `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Serial |
 | `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Serial |
+| `content-security-policy.spec.ts` | #149: the page carries a policy without `'unsafe-inline'`/`'unsafe-eval'` in `script-src`; an injected inline `<script>`, inline event handler, `javascript:` URL and foreign-origin script are all refused | Active (every other spec also fails on CSP violations, see above) |
 | `delivery-security.spec.ts` | GHSA-cwwx-38cm-37px: a real cross-origin page can save itself via `?bookmarklet=` but not under a `javascript:` or another site's URL; "Visit original" never opens a script URL (even one already in the library) and opens web URLs with no `window.opener` | Active |
 | `extension-delivery.spec.ts` | App-side extension contract: `savr-ready` announced on the app's own window with no opener, page-side `savr-html` ingested; image bridge with a simulated relay (no app-side image requests, downloader logged) | Active |
 | `extension-save.spec.ts` | Loads `browser-extension/` into Chromium and saves a fixture page end to end, incl. images downloaded by the extension | Launches its own persistent context; Firefox packaging checked via `web-ext lint` |
@@ -163,7 +181,8 @@ as `__BUILD_TIMESTAMP__` and `lib/src/buildInfo.ts` reads it. Preferences shows
 it as **Deployed**, and saved articles record it in `ingestPlatform`. Where no
 build has run (dev server, Jest, Storybook) it is absent, and saved articles say
 `typescript/web (dev)`. `just test-build` runs a real build and checks that the
-timestamp made it into the bundle. See `VITE_BUILD_TIMESTAMP` in
+timestamp made it into the bundle, and that the built `index.html` carries the
+Content-Security-Policy meta tag (`scripts/csp-build.test.mjs`). See `VITE_BUILD_TIMESTAMP` in
 [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) to pin it.
 
 ### Run Dev Server

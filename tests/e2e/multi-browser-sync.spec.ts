@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -155,15 +155,15 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       await triggerRemoteStorageSync(page2);
 
       // Poll Dexie until the article is gone — faster and more reliable than a fixed wait
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (slug: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
           if (!db) return false;
           try { return (await db.articles.get(slug)) === undefined; } catch { return false; }
         },
-        "death-by-a-thousand-cuts",
-        { timeout: 20000 },
+        { arg: "death-by-a-thousand-cuts", timeout: 20000 },
       );
       await expect(articleTitle2).not.toBeVisible({ timeout: 5000 });
       console.log("✅ Browser 2: Article disappeared after deletion sync!");

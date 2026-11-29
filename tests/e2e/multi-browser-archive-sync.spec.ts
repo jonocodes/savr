@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -121,7 +121,8 @@ test.describe("Multi-Browser Archive Sync", () => {
       console.log("4️⃣  Browser 2: Waiting for deletion to propagate...");
       await triggerRemoteStorageSync(page2);
 
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (s: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
@@ -133,8 +134,7 @@ test.describe("Multi-Browser Archive Sync", () => {
             return false;
           }
         },
-        slug,
-        { timeout: 30000 },
+        { arg: slug, timeout: 30000 },
       );
 
       // Article should be fully gone — not showing as "(content missing)" either
@@ -197,15 +197,15 @@ test.describe("Multi-Browser Archive Sync", () => {
       await waitForRemoteStorageSync(page1);
       await triggerRemoteStorageSync(page2);
       // Poll until Browser 2 has the article in Dexie
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (s: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
           if (!db) return false;
           try { return !!(await db.articles.get(s)); } catch { return false; }
         },
-        slug,
-        { timeout: 20000 },
+        { arg: slug, timeout: 20000 },
       );
       console.log("✅ Browser 2: Article synced");
 
@@ -238,7 +238,8 @@ test.describe("Multi-Browser Archive Sync", () => {
       console.log("3️⃣  Browser 2: Waiting for metadata update...");
       await triggerRemoteStorageSync(page2);
 
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (s: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
@@ -248,8 +249,7 @@ test.describe("Multi-Browser Archive Sync", () => {
             return article?.title === "Updated Title From Browser 1";
           } catch { return false; }
         },
-        slug,
-        { timeout: 20000 },
+        { arg: slug, timeout: 20000 },
       );
 
       const article2 = await getArticleFromDB(page2, slug);
@@ -410,7 +410,8 @@ test.describe("Multi-Browser Archive Sync", () => {
 
       // Wait for Dexie to reflect the archived state — more reliable than a fixed timeout.
       // The change handler (storage.ts) writes the new article state to Dexie via event.newValue.
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async () => {
           const db = (window as unknown as { savrDb?: { articles: { get: (k: string) => Promise<{ state?: string } | undefined> } } }).savrDb;
           if (!db) return false;
