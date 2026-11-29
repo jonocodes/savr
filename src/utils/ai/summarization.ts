@@ -8,6 +8,8 @@
 // type a model name by hand (e.g. a local llama-server or a self-hosted model).
 import { getSummaryModelForProvider, getSummarySettingsFromCookie } from "../cookies";
 import { getAppLanguage } from "../../i18n";
+import type { SummaryMeta } from "../../../lib/src/models";
+import type { TFunction } from "i18next";
 
 // Provider ids are open-ended now that providers are just data, so this is a
 // plain string alias rather than a closed union.
@@ -144,22 +146,51 @@ export function buildSummarySettings(): SummarySettings {
   };
 }
 
-// Progress callback types (kept for compatibility)
-export type SummarizationProgress = {
-  status: "summarizing" | "ready";
-};
+// Long text takes several model calls (one per chunk, then one to combine);
+// `pass` counts them, 1-based, out of `totalPasses`.
+export type SummarizationProgress =
+  | { status: "summarizing"; pass: number; totalPasses: number }
+  | { status: "ready" };
 
 export type ProgressCallback = (progress: SummarizationProgress) => void;
 
+// Shared by the single-pass, part and combine prompts, so the part summaries
+// keep what the final summary will focus on.
+const FOCUS_INSTRUCTIONS: Record<FocusOption, string> = {
+  general: "",
+  "key-facts": "Focus on extracting key facts and data points.",
+  "action-items": "Focus on identifying action items and next steps.",
+  themes: "Focus on identifying main themes and patterns.",
+  arguments: "Focus on the main arguments and supporting evidence.",
+};
+
 /**
- * Build the prompt for summarization based on settings
+ * Build the single-pass summarization prompt based on settings
  */
 export function buildPrompt(text: string, settings: SummarySettings): string {
   // If custom prompt is provided, use it (with {text} placeholder)
   if (settings.customPrompt.trim()) {
-    return settings.customPrompt.replace("{text}", text);
+    return applyCustomPrompt(settings.customPrompt, text);
   }
 
+  const parts = ["Summarize the following text.", ...styleInstructions(settings)];
+  return `${parts.join(" ")}\n\nText:\n${text}\n\nSummary:`;
+}
+
+/**
+ * Insert text into a custom prompt's {text} placeholder. Uses a replacer
+ * function, not a string, which would interpret `$&`, `$1`, ... in the article
+ * text as substitution patterns.
+ */
+function applyCustomPrompt(customPrompt: string, text: string): string {
+  return customPrompt.replace("{text}", () => text);
+}
+
+/**
+ * The detail/tone/focus/format/length/language instructions that shape the
+ * final summary, shared by the single-pass prompt and the combine step.
+ */
+function styleInstructions(settings: SummarySettings): string[] {
   const detailInstructions: Record<DetailLevel, string> = {
     0: "Provide a very brief 1-2 sentence summary capturing only the core message.",
     1: "Provide a concise summary in 3-4 sentences covering the main points.",
@@ -175,14 +206,6 @@ export function buildPrompt(text: string, settings: SummarySettings): string {
     technical: "Use precise technical terminology.",
   };
 
-  const focusInstructions: Record<FocusOption, string> = {
-    general: "",
-    "key-facts": "Focus on extracting key facts and data points.",
-    "action-items": "Focus on identifying action items and next steps.",
-    themes: "Focus on identifying main themes and patterns.",
-    arguments: "Focus on the main arguments and supporting evidence.",
-  };
-
   const formatInstruction =
     settings.format === "bullets"
       ? "Use bullet points to organize the information."
@@ -195,17 +218,185 @@ export function buildPrompt(text: string, settings: SummarySettings): string {
 
   const languageInstruction = getAppLanguage() === "es" ? "Write the summary in Spanish." : "";
 
-  const parts = [
-    "Summarize the following text.",
+  return [
     detailInstructions[settings.detailLevel],
     toneInstructions[settings.tone],
-    focusInstructions[settings.focus],
+    FOCUS_INSTRUCTIONS[settings.focus],
     formatInstruction,
     lengthCeiling,
     languageInstruction,
   ].filter(Boolean);
+}
 
-  return `${parts.join(" ")}\n\nText:\n${text}\n\nSummary:`;
+// --- Long text: chunk-and-reduce -------------------------------------------
+//
+// Text up to SINGLE_PASS_MAX_CHARS is summarized in one call. Longer text is
+// split into chunks (map: summarize each part), then the part summaries are
+// combined into one summary (reduce). This works with any OpenAI-compatible
+// endpoint, whatever its context window, as long as it fits ~12k chars.
+
+/** Longest text summarized in a single call (~3,000 tokens of English). */
+const SINGLE_PASS_MAX_CHARS = 12000;
+/** Largest chunk sent in one map call. */
+const CHUNK_MAX_CHARS = 9000;
+/** Text repeated from the end of one chunk at the start of the next, for context. */
+const CHUNK_OVERLAP_CHARS = 400;
+/**
+ * Cap on map calls, so a huge input can't fan out without bound: at most
+ * MAX_CHUNKS + 1 calls per summary (~70k chars, ~12k words, of source).
+ */
+const MAX_CHUNKS = 8;
+/** Per-part word target given to the model (~1,200 chars). */
+const PART_SUMMARY_MAX_WORDS = 200;
+/**
+ * Hard per-part limit, enforced by clipping, for models that ignore the word
+ * target: MAX_CHUNKS of these keep the combine prompt within the single-pass
+ * budget.
+ */
+const PART_SUMMARY_MAX_CHARS = 1400;
+
+/** A run of source text, and the whitespace that joins it to the run before. */
+type Piece = { text: string; separatorBefore: string };
+
+/** Split an over-long run of text at whitespace (or hard, if there is none). */
+function hardSplit(text: string, maxChars: number): string[] {
+  const out: string[] = [];
+  let rest = text.trim();
+  while (rest.length > maxChars) {
+    let cut = rest.lastIndexOf(" ", maxChars);
+    if (cut <= 0) cut = maxChars;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/**
+ * Break text into pieces no longer than maxChars: whole paragraphs where they
+ * fit, else sentences, else whitespace-split runs. Paragraph breaks survive
+ * reassembly via each piece's separatorBefore.
+ */
+function toPieces(text: string, maxChars: number): Piece[] {
+  const pieces: Piece[] = [];
+  for (const raw of text.split(/\n\s*\n/)) {
+    const para = raw.trim();
+    if (!para) continue;
+    if (para.length <= maxChars) {
+      pieces.push({ text: para, separatorBefore: "\n\n" });
+      continue;
+    }
+    let separatorBefore = "\n\n";
+    for (const sentence of para.split(/(?<=[.!?…])\s+/)) {
+      for (const part of hardSplit(sentence, maxChars)) {
+        pieces.push({ text: part, separatorBefore });
+        separatorBefore = " ";
+      }
+    }
+  }
+  return pieces;
+}
+
+function joinPieces(pieces: Piece[]): string {
+  return pieces.map((p, i) => (i === 0 ? p.text : p.separatorBefore + p.text)).join("");
+}
+
+/** The last maxChars (at most) of text, starting on a word boundary. */
+function textTail(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const start = text.length - maxChars;
+  if (/\s/.test(text[start - 1])) return text.slice(start);
+  const nextSpace = text.slice(start).search(/\s/);
+  return nextSpace === -1 ? "" : text.slice(start + nextSpace).trim();
+}
+
+/** Clip text to maxChars at a word boundary, marking the cut. */
+function clipText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const cut = text.lastIndexOf(" ", maxChars - 1);
+  return `${text.slice(0, cut > 0 ? cut : maxChars - 1).trimEnd()}…`;
+}
+
+/**
+ * The pieces to repeat at the start of the next chunk: as many whole trailing
+ * pieces as fit in overlapChars, or else the end of the last piece. Never the
+ * whole previous chunk.
+ */
+function overlapPieces(previous: Piece[], overlapChars: number): Piece[] {
+  const tail: Piece[] = [];
+  for (let i = previous.length - 1; i > 0; i--) {
+    if (joinPieces([previous[i], ...tail]).length > overlapChars) break;
+    tail.unshift(previous[i]);
+  }
+  if (tail.length > 0) return tail;
+
+  const last = previous[previous.length - 1];
+  const fragment = textTail(last.text, overlapChars);
+  return fragment && fragment !== last.text
+    ? [{ text: fragment, separatorBefore: last.separatorBefore }]
+    : [];
+}
+
+/**
+ * Split text into chunks of at most maxChars, breaking on paragraph, then
+ * sentence, then word boundaries. Each chunk after the first starts with up to
+ * overlapChars of the previous chunk's end, for context. Empty or
+ * whitespace-only text yields no chunks.
+ */
+export function chunkText(text: string, maxChars: number, overlapChars: number): string[] {
+  const chunks: string[] = [];
+  let current: Piece[] = [];
+
+  for (const piece of toPieces(text, maxChars)) {
+    if (current.length > 0 && joinPieces([...current, piece]).length > maxChars) {
+      chunks.push(joinPieces(current));
+      const overlap = overlapChars > 0 ? overlapPieces(current, overlapChars) : [];
+      // Drop overlap, oldest first, until the new piece still fits beside it.
+      while (overlap.length > 0 && joinPieces([...overlap, piece]).length > maxChars) {
+        overlap.shift();
+      }
+      current = overlap;
+    }
+    current.push(piece);
+  }
+  if (current.length > 0) chunks.push(joinPieces(current));
+  return chunks;
+}
+
+/** Map step: summarize one part of a longer text, to be combined later. */
+function buildPartPrompt(
+  chunk: string,
+  index: number,
+  total: number,
+  settings: SummarySettings
+): string {
+  const parts = [
+    `The following is part ${index + 1} of ${total} of a longer text.`,
+    "Summarize this part so it can later be combined with summaries of the other parts.",
+    "Keep its key points, facts, names and figures; do not add an introduction or conclusion.",
+    FOCUS_INSTRUCTIONS[settings.focus],
+    `Keep it under ${PART_SUMMARY_MAX_WORDS} words.`,
+  ].filter(Boolean);
+  return `${parts.join(" ")}\n\nText:\n${chunk}\n\nSummary of part ${index + 1}:`;
+}
+
+/**
+ * Reduce step: combine the part summaries into one summary, applying the
+ * user's settings (or their custom prompt, with {text} as the part summaries).
+ */
+function buildCombinePrompt(partSummaries: string[], settings: SummarySettings): string {
+  const combined = partSummaries
+    .map((s, i) => `Part ${i + 1}:\n${clipText(s, PART_SUMMARY_MAX_CHARS)}`)
+    .join("\n\n");
+  if (settings.customPrompt.trim()) {
+    return applyCustomPrompt(settings.customPrompt, combined);
+  }
+  const parts = [
+    "The following are summaries of consecutive parts of one longer text, in order.",
+    "Combine them into a single summary of the whole text. Do not refer to the parts.",
+    ...styleInstructions(settings),
+  ];
+  return `${parts.join(" ")}\n\nPart summaries:\n${combined}\n\nSummary:`;
 }
 
 /**
@@ -231,6 +422,14 @@ function stripReasoning(content: string): string {
     .trim();
 }
 
+/** A model reply, and whether the model stopped early at its output limit. */
+type ChatReply = { content: string; cutOff: boolean };
+
+// finish_reason values meaning "stopped at max_tokens": "length" is the
+// OpenAI-compatible value (OpenAI, Groq, Gemini's compat layer, llama.cpp,
+// Ollama, vLLM); "max_tokens" is used by a few proxies.
+const CUT_OFF_FINISH_REASONS = new Set(["length", "max_tokens"]);
+
 /**
  * Call any OpenAI-compatible /chat/completions endpoint. The Authorization
  * header is omitted when no key is provided so local servers that don't require
@@ -242,7 +441,7 @@ async function callChatApi(
   model: string,
   prompt: string,
   maxTokens: number
-): Promise<string> {
+): Promise<ChatReply> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
@@ -269,7 +468,82 @@ async function callChatApi(
   }
 
   const data = await res.json();
-  return stripReasoning(data.choices[0]?.message?.content || "");
+  const choice = data.choices[0];
+  return {
+    content: stripReasoning(choice?.message?.content || ""),
+    cutOff: CUT_OFF_FINISH_REASONS.has(choice?.finish_reason),
+  };
+}
+
+/**
+ * The outcome of summarizing, with what callers must tell the user about it,
+ * since the summary itself won't say:
+ * - `coverage`: 1 when the whole text was read, else the fraction read (from
+ *   the start) because the text was too long to read in full.
+ * - `cutOff`: the model hit its output limit on the final summary or on a part
+ *   summary, so the summary may stop mid-way or be missing content.
+ */
+export type SummaryResult = {
+  summary: string;
+  coverage: number;
+  cutOff: boolean;
+};
+
+/**
+ * Coverage as a whole percentage for display: rounded down, so a partial
+ * summary is never shown as covering more than it does, and at least 1.
+ */
+export function coveragePercent(coverage: number): number {
+  return Math.max(1, Math.floor(coverage * 100));
+}
+
+/** What a summary may be missing: the subset of SummaryMeta/SummaryResult that matters here. */
+export type SummaryCompleteness = { coverage?: number; cutOff?: boolean };
+
+/**
+ * The user-facing warnings for a summary that doesn't reflect the whole
+ * article: based on only its start (text too long to read in full), and/or cut
+ * off at the model's output limit. Empty when the summary is complete.
+ */
+export function summaryWarnings(t: TFunction, { coverage, cutOff }: SummaryCompleteness): string[] {
+  const warnings: string[] = [];
+  if (coverage !== undefined && coverage < 1) {
+    warnings.push(t("common.summaryPartialCoverage", { percent: coveragePercent(coverage) }));
+  }
+  if (cutOff) {
+    warnings.push(t("common.summaryCutOff"));
+  }
+  return warnings;
+}
+
+/**
+ * Provenance to store alongside a summary. Partial coverage and cut-off output
+ * are kept so the article screen can warn about them whenever it's shown.
+ */
+export function buildSummaryMeta(
+  {
+    model,
+    provider,
+    detailLevel,
+    coverage,
+    cutOff,
+  }: {
+    model: string;
+    provider: SummaryProvider;
+    detailLevel: DetailLevel;
+    coverage: number;
+    cutOff: boolean;
+  },
+  now: Date = new Date()
+): SummaryMeta {
+  return {
+    model,
+    provider,
+    generatedAt: now.toISOString(),
+    detailLevel,
+    ...(coverage < 1 ? { coverage } : {}),
+    ...(cutOff ? { cutOff } : {}),
+  };
 }
 
 /**
@@ -285,21 +559,46 @@ export async function summarizeText(
   model: string,
   onProgress?: ProgressCallback,
   baseUrl?: string
-): Promise<string> {
-  onProgress?.({ status: "summarizing" });
+): Promise<SummaryResult> {
+  const source = text.trim();
+  if (!source) {
+    throw new Error("No text to summarize");
+  }
 
-  // Truncate text if too long (to stay within token limits)
-  const maxInputChars = 12000; // ~3000 tokens, leaving room for response
-  const truncatedText = text.length > maxInputChars ? text.slice(0, maxInputChars) + "..." : text;
-
-  const prompt = buildPrompt(truncatedText, settings);
   const endpoint = resolveEndpoint(provider, baseUrl);
+  let cutOff = false;
+  const askModel = async (prompt: string) => {
+    const reply = await callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
+    cutOff ||= reply.cutOff;
+    return reply.content;
+  };
 
-  const summary = await callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
+  let summary: string;
+  let coverage = 1;
+  if (source.length <= SINGLE_PASS_MAX_CHARS) {
+    onProgress?.({ status: "summarizing", pass: 1, totalPasses: 1 });
+    summary = await askModel(buildPrompt(source, settings));
+  } else {
+    const allChunks = chunkText(source, CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS);
+    const chunks = allChunks.slice(0, MAX_CHUNKS);
+    if (chunks.length < allChunks.length) {
+      const length = (list: string[]) => list.reduce((sum, c) => sum + c.length, 0);
+      coverage = length(chunks) / length(allChunks);
+    }
+    const totalPasses = chunks.length + 1;
+    // Sequential, not parallel: free tiers (e.g. Groq) rate-limit bursts.
+    const partSummaries: string[] = [];
+    for (const [i, chunk] of chunks.entries()) {
+      onProgress?.({ status: "summarizing", pass: i + 1, totalPasses });
+      partSummaries.push(await askModel(buildPartPrompt(chunk, i, chunks.length, settings)));
+    }
+    onProgress?.({ status: "summarizing", pass: totalPasses, totalPasses });
+    summary = await askModel(buildCombinePrompt(partSummaries, settings));
+  }
 
   onProgress?.({ status: "ready" });
 
-  return summary.trim();
+  return { summary: summary.trim(), coverage, cutOff };
 }
 
 /**
