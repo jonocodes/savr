@@ -38,8 +38,8 @@ test.describe("Text to Speech Feature", () => {
     await page.waitForLoadState("networkidle");
 
     // Connect to RemoteStorage
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
     await clearAllArticles(page);
 

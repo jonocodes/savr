@@ -49,8 +49,8 @@ test.describe("Article Server Persistence", () => {
     await page.waitForLoadState("networkidle");
 
     // Connect to RemoteStorage programmatically
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
 
     // Wait for initial sync
     await waitForRemoteStorageSync(page);

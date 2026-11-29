@@ -71,7 +71,7 @@ test.describe("Sync loop regression", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
     // Connect to test Armadietto server
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex));
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), getWorkerToken(testEnv.RS_TOKENS));
 
     // Clean Armadietto state so we are not racing with articles left by prior tests.
     await clearAllArticles(page);
