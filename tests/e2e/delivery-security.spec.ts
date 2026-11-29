@@ -206,22 +206,27 @@ test.describe("Delivered pages (GHSA-cwwx-38cm-37px)", () => {
     expect(alerts).toEqual([]);
   });
 
-  test("the YouTube transcript bookmarklet from Preferences saves the transcript, with one click on Save", async ({
+  test("the bookmarklet from Preferences saves a YouTube transcript, with one click on Save", async ({
     page,
   }) => {
-    const href = await bookmarkletHref(page, "savr yt transcript 🔴");
-    // A watch page stand-in: the transcript DOM the extractor reads, on another origin.
-    const pageUrl = `${getContentServerUrl()}/input/${slug}/`;
-    await page.goto(pageUrl);
-    await page.evaluate(() => {
-      document.body.innerHTML = `
+    const href = await bookmarkletHref(page, "savr save 🟣");
+    // A watch page stand-in: the transcript DOM the extractor reads, served at
+    // a YouTube watch URL (the bookmarklet only extracts there).
+    const pageUrl = "https://www.youtube.com/watch?v=fixture0001";
+    await page.route("https://www.youtube.com/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html><body>
         <h1 class="ytd-watch-metadata">Fixture Video Title</h1>
         <ytd-channel-name><div id="text"><a>Fixture Channel</a></div></ytd-channel-name>
         <transcript-segment-view-model>
           <div class="ytwTranscriptSegmentViewModelTimestamp">0:05</div>
           <span class="ytAttributedStringHost">Hello from the transcript</span>
-        </transcript-segment-view-model>`;
-    });
+        </transcript-segment-view-model></body></html>`,
+      })
+    );
+    await page.goto(pageUrl);
+    const alerts = collectAlerts(page);
     const app = await runBookmarklet(page, href);
 
     const prompt = app.getByTestId("delivery-confirm");
@@ -235,6 +240,10 @@ test.describe("Delivered pages (GHSA-cwwx-38cm-37px)", () => {
       return { title: article.title, author: article.author };
     });
     expect(saved).toEqual({ title: "Fixture Video Title", author: "Fixture Channel" });
+
+    // Like a page save, the transcript save is confirmed once the Savr tab closes.
+    await app.close();
+    await expect.poll(() => alerts).toEqual(["Article saved successfully!"]);
   });
 
   test("a raw save from another site (the YouTube bookmarklet) also asks first", async ({ page }) => {
