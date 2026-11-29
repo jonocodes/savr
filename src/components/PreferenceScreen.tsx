@@ -349,17 +349,35 @@ export default function PreferencesScreen() {
 
       // const bookmarkletJS = `javascript:(function(){var url=encodeURIComponent(window.location.href);window.open('${origin}/?saveUrl='+url,'_blank');})();`;
 
+      // Sends the page once Savr announces "savr-ready" (repeated until Savr
+      // takes it), then waits for Savr's answer: only "savr-saved" earns the
+      // "saved" alert when the Savr tab closes; "savr-cancelled" ends quietly.
+      // Bookmarklets installed before this posted every 100ms and always said
+      // "saved"; Savr still accepts them.
       const storePageScript = `
-        const savrWindow = window.open('${origin}/?bookmarklet=' + encodeURIComponent(window.location.href),'_blank');
-        const interval = setInterval(() => {
-          if (savrWindow.closed) {
-            clearInterval(interval);
-            alert("Article saved successfully!");
-            return;
+        const origin = '${origin}';
+        const savrWindow = window.open(origin + '/?bookmarklet=' + encodeURIComponent(location.href), '_blank');
+        if (!savrWindow) {
+          alert("Could not open the Savr window. Please allow pop-ups for this site.");
+          return;
+        }
+        let outcome = null;
+        const onMessage = (event) => {
+          if (event.source !== savrWindow || event.origin !== origin) return;
+          const action = event.data && event.data.action;
+          if (action === "savr-ready" && !outcome) {
+            savrWindow.postMessage({ action: "savr-html", url: location.href, html: document.documentElement.outerHTML }, origin);
+          } else if (action === "savr-saved" || action === "savr-cancelled") {
+            outcome = action;
           }
-          const htmlString = document.documentElement.outerHTML;
-          savrWindow.postMessage({ action: "savr-html", url: window.location.href, html: htmlString }, '${origin}');
-        }, 100);
+        };
+        window.addEventListener("message", onMessage);
+        const watch = setInterval(() => {
+          if (!savrWindow.closed && outcome !== "savr-cancelled") return;
+          clearInterval(watch);
+          window.removeEventListener("message", onMessage);
+          if (outcome === "savr-saved") alert("Article saved successfully!");
+        }, 250);
       `;
 
       const bookmarkletJS = `javascript:(function(){${storePageScript}})();`;

@@ -79,7 +79,12 @@ import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
 import { useTranslation } from "react-i18next";
 import ProxyHealthBanner from "./ProxyHealthBanner";
-import { classifyDelivery, deliveryPrompt, type DeliveryPrompt } from "~/utils/net/delivery";
+import {
+  classifyDelivery,
+  deliveryPrompt,
+  type DeliveryOutcome,
+  type DeliveryPrompt,
+} from "~/utils/net/delivery";
 
 import { keyframes } from "@mui/system";
 
@@ -434,11 +439,25 @@ export default function ArticleListScreen() {
     if (askedDelivery) declineButtonRef.current?.focus();
   }, [askedDelivery]);
 
+  // The page whose delivery was offered, told once how its save ended.
+  const deliveryReplyTo = useRef<{ window: Window; origin: string } | null>(null);
+  const tellDeliverer = useCallback((outcome: DeliveryOutcome) => {
+    const to = deliveryReplyTo.current;
+    if (!to) return;
+    deliveryReplyTo.current = null;
+    try {
+      to.window.postMessage({ action: outcome }, to.origin);
+    } catch (error) {
+      console.warn("Could not tell the delivering page the outcome:", error);
+    }
+  }, []);
+
   // Put a delivery from another site to the user. The dialog is reopened in
   // case they dismissed it while waiting, so the prompt never sits hidden
   // until they next press "+".
-  const offerDelivery = useCallback((delivery: AskedDelivery, shownUrl: string) => {
+  const offerDelivery = useCallback((delivery: AskedDelivery, shownUrl: string, from: MessageEvent) => {
     deliveryOffered.current = true;
+    deliveryReplyTo.current = from.source ? { window: from.source as Window, origin: from.origin } : null;
     setUrl(shownUrl);
     setAskedDelivery(delivery);
     setDialogVisible(true);
@@ -616,6 +635,7 @@ export default function ArticleListScreen() {
       );
 
       await db.articles.put(article);
+      tellDeliverer("savr-saved");
       trackCapture(externalCaptureSource("html", extension));
       setIngestStatus(t("list.syncingToRemoteStorage"));
       try {
@@ -679,7 +699,8 @@ export default function ArticleListScreen() {
           const url: string = event.data.url;
           offerDelivery(
             { kind: "html", html, url, ...deliveryPrompt(event.origin, htmlTitle(html), url) },
-            url
+            url,
+            event
           );
           return;
         }
@@ -711,7 +732,7 @@ export default function ArticleListScreen() {
       window.clearInterval(readyPing);
       window.removeEventListener("message", handler);
     };
-  }, [client, remoteStorage, waitForSyncThenClose, t, navigate, confirmCount, offerDelivery]);
+  }, [client, remoteStorage, waitForSyncThenClose, t, navigate, confirmCount, offerDelivery, tellDeliverer]);
 
   // Raw-ingest flow (savr-raw). A site-specific bookmarklet does its own extraction
   // (e.g. scraping a YouTube transcript that Savr cannot fetch or that Readability
@@ -757,6 +778,7 @@ export default function ArticleListScreen() {
       );
 
       await db.articles.put(article);
+      tellDeliverer("savr-saved");
       trackCapture(externalCaptureSource("raw", extension));
       setIngestStatus(t("list.syncingToRemoteStorage"));
       try {
@@ -818,7 +840,7 @@ export default function ArticleListScreen() {
 
       if (trust === "ask") {
         const prompt = deliveryPrompt(event.origin, payload.title, payload.url ?? "");
-        offerDelivery({ kind: "raw", payload, ...prompt }, prompt.title);
+        offerDelivery({ kind: "raw", payload, ...prompt }, prompt.title, event);
         return;
       }
 
@@ -844,7 +866,7 @@ export default function ArticleListScreen() {
       window.clearInterval(readyPing);
       window.removeEventListener("message", handler);
     };
-  }, [client, remoteStorage, waitForSyncThenClose, navigate, t, confirmCount, offerDelivery]);
+  }, [client, remoteStorage, waitForSyncThenClose, navigate, t, confirmCount, offerDelivery, tellDeliverer]);
 
   // The user's answer to the save prompt for a delivery from another site.
   const confirmDelivery = useCallback(() => {
@@ -864,7 +886,8 @@ export default function ArticleListScreen() {
     setIngestStatus(null);
     setUrl("");
     clearDeliveryParams();
-  }, []);
+    tellDeliverer("savr-cancelled");
+  }, [tellDeliverer]);
 
   const saveUrl = useCallback(
     async (afterExternalSave: AfterExternalSaveAction = AFTER_EXTERNAL_SAVE_ACTIONS.SHOW_LIST) => {

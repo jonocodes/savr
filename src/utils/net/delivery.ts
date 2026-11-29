@@ -31,6 +31,13 @@ export function classifyDelivery(
   return isHttpUrl(url) && new URL(url).origin === event.origin ? "ask" : "rejected";
 }
 
+/**
+ * What Savr tells a page it asked about once the user answers, posted back to
+ * that page's window. The Preferences bookmarklet uses it to stop sending the
+ * page and to say "saved" only when it was.
+ */
+export type DeliveryOutcome = "savr-saved" | "savr-cancelled";
+
 const MAX_PROMPT_TITLE = 150;
 
 /** The sending site and page title shown when asking the user to save. */

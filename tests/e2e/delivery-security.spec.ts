@@ -51,6 +51,33 @@ function deliverHtml(page: Page, payloads: { url: string; html: string }[]): Pro
   );
 }
 
+/** The `javascript:` URL of a bookmarklet link on the Preferences screen. */
+async function bookmarkletHref(page: Page, linkText: string): Promise<string> {
+  await page.goto("/prefs");
+  const href = await page.getByText(linkText).getAttribute("href");
+  expect(href).toMatch(/^javascript:/);
+  return href!;
+}
+
+/** Run a bookmarklet on `page`, as clicking the bookmark would, and return the Savr tab it opens. */
+async function runBookmarklet(page: Page, href: string): Promise<Page> {
+  const [app] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.addScriptTag({ content: href.slice("javascript:".length) }),
+  ]);
+  return app;
+}
+
+/** Alerts `page` shows from now on (dismissed as they come). */
+function collectAlerts(page: Page): string[] {
+  const alerts: string[] = [];
+  page.on("dialog", (dialog) => {
+    alerts.push(dialog.message());
+    void dialog.dismiss();
+  });
+  return alerts;
+}
+
 async function articleUrls(app: Page): Promise<(string | null)[]> {
   return app.evaluate(async () => {
     const articles = (await (window as Win).savrDb?.articles.toArray()) ?? [];
@@ -152,20 +179,62 @@ test.describe("Delivered pages (GHSA-cwwx-38cm-37px)", () => {
   });
 
   test("the bookmarklet from Preferences still saves, with one click on Save", async ({ page }) => {
-    await page.goto("/prefs");
-    const href = await page.getByText("savr save 🟣").getAttribute("href");
-    expect(href).toMatch(/^javascript:/);
-
+    const href = await bookmarkletHref(page, "savr save 🟣");
     const pageUrl = `${getContentServerUrl()}/input/${slug}/`;
     await page.goto(pageUrl);
-    const [app] = await Promise.all([
-      page.context().waitForEvent("page"),
-      // Clicking a bookmark runs its script on the page; a script tag does the same.
-      page.addScriptTag({ content: href!.slice("javascript:".length) }),
-    ]);
+    const alerts = collectAlerts(page);
+    const app = await runBookmarklet(page, href);
 
     await app.getByTestId("delivery-confirm-save").click();
     await expect.poll(() => articleUrls(app), { timeout: 30000 }).toEqual([pageUrl]);
+
+    // The page confirms the save once the Savr tab is closed.
+    await app.close();
+    await expect.poll(() => alerts).toEqual(["Article saved successfully!"]);
+  });
+
+  test("cancelling a bookmarklet save doesn't tell the page it was saved", async ({ page }) => {
+    const href = await bookmarkletHref(page, "savr save 🟣");
+    await page.goto(`${getContentServerUrl()}/input/${slug}/`);
+    const alerts = collectAlerts(page);
+    const app = await runBookmarklet(page, href);
+
+    await app.getByTestId("delivery-confirm-cancel").click();
+    await expect(app.getByTestId("delivery-confirm")).toBeHidden();
+    await app.close();
+    await page.waitForTimeout(1500);
+    expect(alerts).toEqual([]);
+  });
+
+  test("the YouTube transcript bookmarklet from Preferences saves the transcript, with one click on Save", async ({
+    page,
+  }) => {
+    const href = await bookmarkletHref(page, "savr yt transcript 🔴");
+    // A watch page stand-in: the transcript DOM the extractor reads, on another origin.
+    const pageUrl = `${getContentServerUrl()}/input/${slug}/`;
+    await page.goto(pageUrl);
+    await page.evaluate(() => {
+      document.body.innerHTML = `
+        <h1 class="ytd-watch-metadata">Fixture Video Title</h1>
+        <ytd-channel-name><div id="text"><a>Fixture Channel</a></div></ytd-channel-name>
+        <transcript-segment-view-model>
+          <div class="ytwTranscriptSegmentViewModelTimestamp">0:05</div>
+          <span class="ytAttributedStringHost">Hello from the transcript</span>
+        </transcript-segment-view-model>`;
+    });
+    const app = await runBookmarklet(page, href);
+
+    const prompt = app.getByTestId("delivery-confirm");
+    await expect(prompt).toContainText("Fixture Video Title");
+    await expect(prompt).toContainText(new URL(pageUrl).host);
+    await app.getByTestId("delivery-confirm-save").click();
+
+    await expect.poll(() => articleUrls(app), { timeout: 30000 }).toEqual([pageUrl]);
+    const saved = await app.evaluate(async () => {
+      const [article] = (await (window as Win).savrDb!.articles.toArray()) as { title?: string; author?: string }[];
+      return { title: article.title, author: article.author };
+    });
+    expect(saved).toEqual({ title: "Fixture Video Title", author: "Fixture Channel" });
   });
 
   test("a raw save from another site (the YouTube bookmarklet) also asks first", async ({ page }) => {
