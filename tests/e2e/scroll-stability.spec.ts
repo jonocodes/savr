@@ -6,6 +6,7 @@ import {
   waitForRemoteStorageSync,
   getWorkerStorageAddress,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -282,6 +283,7 @@ test.describe("Article scroll position stability", () => {
 
   test("sync connected, resumed article — remote progress write in flight", async ({ page }) => {
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 
@@ -384,6 +386,7 @@ test.describe("Article scroll position stability", () => {
    */
   test("second device writes progress while reading", async ({ browser }) => {
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     const address = getWorkerStorageAddress();
 
     const readerCtx = await browser.newContext({

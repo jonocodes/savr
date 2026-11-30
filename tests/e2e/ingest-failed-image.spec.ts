@@ -4,10 +4,10 @@ import {
   waitForRemoteStorageSync,
   getArticleFromDB,
   getArticleContentFromServer,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -19,7 +19,6 @@ const testEnv = loadTestEnv();
  * remote URL that every read would re-request.
  */
 test.describe("Failed image placeholder", () => {
-  test.describe.configure({ mode: "serial" });
   test.setTimeout(120000);
 
   test.beforeEach(async ({ page }) => {
@@ -42,9 +41,9 @@ test.describe("Failed image placeholder", () => {
     await page.waitForLoadState("networkidle");
 
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
-    await clearAllArticles(page);
   });
 
   test("rewrites a failed image to a local placeholder in the saved article", async ({ page }) => {

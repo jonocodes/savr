@@ -8,6 +8,7 @@ import {
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -48,6 +49,7 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       console.log("✅ Browser 1: App loaded");
 
       const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
       console.log("🔗 Browser 1: Connecting to RemoteStorage...");
       await connectToRemoteStorage(page1, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page1);

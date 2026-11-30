@@ -6,6 +6,7 @@ import {
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -24,6 +25,7 @@ test.describe("Bulk Delete", () => {
     await page.waitForLoadState("networkidle");
 
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 

@@ -6,6 +6,7 @@ import {
   getArticleFromDB,
   getWorkerStorageAddress,
   getWorkerToken,
+  emptyWorkerStorage,
   getContentServerUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -39,6 +40,7 @@ test.describe("Natural sync (no manual trigger)", () => {
 
     try {
       const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
       const storageAddress = getWorkerStorageAddress();
 
       // ── Browser 1 setup ──

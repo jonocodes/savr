@@ -173,6 +173,7 @@ test.describe("Multi-Browser Archive Sync", () => {
 
     try {
       const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
       const storageAddress = getWorkerStorageAddress();
 
       // Setup both browsers
@@ -300,6 +301,7 @@ test.describe("Multi-Browser Archive Sync", () => {
       console.log("✅ Browser 1: App loaded");
 
       const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
       console.log("🔗 Browser 1: Connecting to RemoteStorage...");
       await connectToRemoteStorage(page1, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page1);

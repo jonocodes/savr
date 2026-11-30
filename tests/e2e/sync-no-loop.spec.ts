@@ -18,7 +18,7 @@ import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   getWorkerStorageAddress,
-  clearAllArticles,
+  emptyWorkerStorage,
   getWorkerToken,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -68,14 +68,14 @@ test.describe("Sync loop regression", () => {
       { name: "savr-sync-enabled", value: "true", domain: "localhost", path: "/" },
     ]);
 
+    // Start from an empty store so we are not racing with articles left by prior tests.
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
     // Connect to test Armadietto server
-    await connectToRemoteStorage(page, getWorkerStorageAddress(), getWorkerToken(testEnv.RS_TOKENS));
-
-    // Clean Armadietto state so we are not racing with articles left by prior tests.
-    await clearAllArticles(page);
-    await page.waitForTimeout(1000);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
 
     // Seed 5 articles so there is real sync work to do
     await seedArticles(page, 5);
@@ -123,13 +123,5 @@ test.describe("Sync loop regression", () => {
       nonZeroTotalCycles,
       "Post-settle reconcile cycles should have total=0 (nothing to fetch)"
     ).toHaveLength(0);
-  });
-
-  test.afterEach(async ({ page }) => {
-    try {
-      await clearAllArticles(page);
-    } catch {
-      // best-effort cleanup
-    }
   });
 });

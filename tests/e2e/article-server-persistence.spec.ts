@@ -12,10 +12,10 @@ import {
   waitForArticleRestored,
   deleteArticleFromStorage,
   deleteArticleFromDB,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -24,8 +24,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Article Server Persistence", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
 
   // These tests involve sync operations which can take time
   test.setTimeout(90000); // 90 seconds
@@ -50,13 +48,12 @@ test.describe("Article Server Persistence", () => {
 
     // Connect to RemoteStorage programmatically
     const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
     await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
 
     // Wait for initial sync
     await waitForRemoteStorageSync(page);
 
-    // Clear all articles from RemoteStorage server to ensure clean state between tests
-    await clearAllArticles(page);
   });
 
   test("should persist article to remote server and restore after clearing local storage", async ({
