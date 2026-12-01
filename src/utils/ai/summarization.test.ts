@@ -6,6 +6,7 @@ import {
   fetchAvailableModels,
   pickDefaultModel,
   summarizeText,
+  summaryProgressLabel,
   summaryWarnings,
   type SummarizationProgress,
   type SummarySettings,
@@ -139,19 +140,34 @@ describe("summarizeText", () => {
 
   // Fake chat endpoint: records every prompt and answers call N (1-based) with
   // reply(N) — "reply N" by default. A reply may also give a finish_reason
-  // (default "stop"; "length" means the model hit its output limit).
-  type Reply = string | { content: string; finishReason: string };
+  // (default "stop"; "length" means the model hit its output limit), or be a
+  // rate-limit rejection (HTTP 429) with an optional retry-after header.
+  type Reply =
+    | string
+    | { content: string; finishReason: string }
+    | { rateLimited: { message: string; retryAfter?: string } };
   function mockChat(reply: (n: number) => Reply = (n) => `reply ${n}`) {
     const prompts: string[] = [];
     global.fetch = jest.fn(async (_url: unknown, init?: { body?: string }) => {
       const body = JSON.parse(init?.body ?? "{}");
       prompts.push(body.messages[0].content);
       const r = reply(prompts.length);
+      if (typeof r !== "string" && "rateLimited" in r) {
+        const { message, retryAfter } = r.rateLimited;
+        return {
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? retryAfter ?? null : null) },
+          json: async () => ({ error: { message } }),
+        };
+      }
       const { content, finishReason } = typeof r === "string" ? { content: r, finishReason: "stop" } : r;
       return {
         ok: true,
         status: 200,
         statusText: "OK",
+        headers: { get: () => null },
         json: async () => ({ choices: [{ message: { content }, finish_reason: finishReason }] }),
       };
     }) as unknown as typeof fetch;
@@ -327,6 +343,191 @@ describe("summarizeText", () => {
     await expect(summarize("")).rejects.toThrow(/no text/i);
     await expect(summarize("  \n\n \t ")).rejects.toThrow(/no text/i);
     expect(prompts).toHaveLength(0);
+  });
+});
+
+describe("summarizeText rate limits", () => {
+  const ENDPOINT = "https://x/v1/chat/completions";
+  const groqLimit = (seconds: string) => ({
+    rateLimited: {
+      message: `Rate limit reached for model \`qwen/qwen3-32b\` on tokens per minute (TPM): Limit 6000, Used 5800, Requested 2400. Please try again in ${seconds}.`,
+    },
+  });
+
+  // Fake endpoint answering call N with replies[N-1] (a string is a normal
+  // reply, an object a 429). Records each request's time and max_tokens.
+  function mockSequence(replies: Array<string | { rateLimited: { message: string; retryAfter?: string } }>) {
+    const calls: Array<{ at: number; maxTokens: number }> = [];
+    global.fetch = jest.fn(async (_url: unknown, init?: { body?: string }) => {
+      const body = JSON.parse(init?.body ?? "{}");
+      calls.push({ at: Date.now(), maxTokens: body.max_tokens });
+      const r = replies[calls.length - 1] ?? `reply ${calls.length}`;
+      if (typeof r !== "string") {
+        return {
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          headers: { get: (n: string) => (n.toLowerCase() === "retry-after" ? r.rateLimited.retryAfter ?? null : null) },
+          json: async () => ({ error: { message: r.rateLimited.message } }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: { get: () => null },
+        json: async () => ({ choices: [{ message: { content: r }, finish_reason: "stop" }] }),
+      };
+    }) as unknown as typeof fetch;
+    return calls;
+  }
+
+  // Run a summary to completion under fake timers, so waits take no real time
+  // but are still observable through Date.now().
+  async function run(promise: Promise<unknown>) {
+    const settled = promise.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error })
+    );
+    await jest.runAllTimersAsync();
+    const result = await settled;
+    if ("error" in result) throw result.error;
+    return result.value;
+  }
+
+  const summarize = (text: string, onProgress?: (p: SummarizationProgress) => void) =>
+    summarizeText(text, DEFAULT_SUMMARY_SETTINGS, "custom", "", "m", onProgress, ENDPOINT);
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("waits for the provider's retry-after header, then retries", async () => {
+    const calls = mockSequence([{ rateLimited: { message: "slow down", retryAfter: "7" } }, "the summary"]);
+
+    const result = await run(summarize("Some short article text."));
+
+    expect(result).toMatchObject({ summary: "the summary" });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].at - calls[0].at).toBeGreaterThanOrEqual(7000);
+  });
+
+  it("reads the wait from Groq's 'try again in' message when there is no header", async () => {
+    const calls = mockSequence([groqLimit("1m2.5s"), "the summary"]);
+
+    await run(summarize("Some short article text."));
+
+    expect(calls[1].at - calls[0].at).toBeGreaterThanOrEqual(62500);
+  });
+
+  it("reads Gemini's 'retry in' hint", async () => {
+    const calls = mockSequence([
+      { rateLimited: { message: "You exceeded your current quota. Please retry in 41.5s." } },
+      "the summary",
+    ]);
+
+    await run(summarize("Some short article text."));
+
+    expect(calls[1].at - calls[0].at).toBeGreaterThanOrEqual(41500);
+  });
+
+  it("retries a part of a long article without restarting the parts already done", async () => {
+    const text = [paragraph("alpha", 6000), paragraph("middle", 6000), paragraph("omega", 6000)].join("\n\n");
+    // Call 2 (the second part) is rejected once; everything else succeeds.
+    const calls = mockSequence(["part one", groqLimit("12.3s"), "part two", "part three", "combined"]);
+
+    const result = await run(summarize(text));
+
+    expect(result).toMatchObject({ summary: "combined" });
+    expect(calls).toHaveLength(5);
+  });
+
+  it("reports the wait as progress, then resumes summarizing", async () => {
+    mockSequence([groqLimit("4s"), "the summary"]);
+    const progress: SummarizationProgress[] = [];
+
+    await run(summarize("Some short article text.", (p) => progress.push(p)));
+
+    expect(progress).toEqual([
+      { status: "summarizing", pass: 1, totalPasses: 1 },
+      { status: "waiting", seconds: 4, pass: 1, totalPasses: 1 },
+      { status: "summarizing", pass: 1, totalPasses: 1 },
+      { status: "ready" },
+    ]);
+  });
+
+  it("gives up at once when the wait is too long to sit through (e.g. a daily cap)", async () => {
+    const calls = mockSequence([groqLimit("2h0m10s")]);
+
+    await expect(run(summarize("Some short article text."))).rejects.toThrow(/try again in 2h0m10s/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gives up after repeated rate limits on the same call", async () => {
+    const calls = mockSequence(Array.from({ length: 10 }, () => groqLimit("5s")));
+
+    await expect(run(summarize("Some short article text."))).rejects.toThrow(/rate limit/i);
+    expect(calls.length).toBeLessThan(10);
+  });
+
+  it("does not retry other errors", async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 400,
+      statusText: "Bad Request",
+      headers: { get: () => null },
+      json: async () => ({ error: { message: "bad model" } }),
+    })) as unknown as typeof fetch;
+
+    await expect(run(summarize("Some short article text."))).rejects.toThrow("bad model");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("summarizeText output-token cap", () => {
+  it("asks Groq for a smaller output budget, since Groq counts it against the per-minute limit", async () => {
+    const maxTokens: Record<string, number> = {};
+    global.fetch = jest.fn(async (url: string, init?: { body?: string }) => {
+      maxTokens[url] = JSON.parse(init?.body ?? "{}").max_tokens;
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: { get: () => null },
+        json: async () => ({ choices: [{ message: { content: "s" }, finish_reason: "stop" }] }),
+      };
+    }) as unknown as typeof fetch;
+
+    await summarizeText("text", DEFAULT_SUMMARY_SETTINGS, "groq", "k", "m");
+    await summarizeText("text", DEFAULT_SUMMARY_SETTINGS, "gemini", "k", "m");
+
+    const groq = maxTokens["https://api.groq.com/openai/v1/chat/completions"];
+    const gemini = maxTokens["https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"];
+    expect(groq).toBeLessThanOrEqual(2048);
+    expect(gemini).toBeGreaterThan(groq);
+  });
+});
+
+describe("summaryProgressLabel", () => {
+  const t = ((key: string, params?: object) =>
+    params ? `${key} ${JSON.stringify(params)}` : key) as unknown as TFunction;
+
+  it("shows the fallback for a single pass or no progress yet", () => {
+    expect(summaryProgressLabel(t, null, "fallback")).toBe("fallback");
+    expect(summaryProgressLabel(t, { status: "summarizing", pass: 1, totalPasses: 1 }, "fallback")).toBe(
+      "fallback"
+    );
+  });
+
+  it("shows the step for multi-pass summaries", () => {
+    expect(summaryProgressLabel(t, { status: "summarizing", pass: 2, totalPasses: 4 }, "fallback")).toBe(
+      'common.summaryStep {"pass":2,"total":4}'
+    );
+  });
+
+  it("shows the rate-limit wait", () => {
+    expect(
+      summaryProgressLabel(t, { status: "waiting", seconds: 12, pass: 2, totalPasses: 4 }, "fallback")
+    ).toBe('common.summaryRateLimited {"seconds":12}');
   });
 });
 

@@ -39,6 +39,7 @@ import {
   buildSummarySettings,
   getProviderConfig,
   getEffectiveSummaryModel,
+  summaryProgressLabel,
   type SummarizationProgress,
   type SummaryResult,
 } from "~/utils/ai/summarization";
@@ -746,9 +747,7 @@ export default function SubmitScreen() {
         {isSummarizing && (
           <Box sx={{ mt: 2 }}>
             <Typography variant="body2" color="text.secondary" gutterBottom>
-              {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
-                ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
-                : t("submit.generatingSummary")}
+              {summaryProgressLabel(t, summaryProgress, t("submit.generatingSummary"))}
             </Typography>
             <LinearProgress />
           </Box>

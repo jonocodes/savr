@@ -100,6 +100,7 @@ import {
   buildSummarySettings,
   getProviderConfig,
   getEffectiveSummaryModel,
+  summaryProgressLabel,
   type SummarizationProgress,
 } from "~/utils/ai/summarization";
 import {
@@ -1450,9 +1451,7 @@ export default function ArticleScreen(_props: Props) {
             <Box sx={{ mb: 2, display: "flex", alignItems: "center", gap: 2 }}>
               <CircularProgress size={20} />
               <Typography variant="body2" color="text.secondary">
-                {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
-                  ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
-                  : t("article.generatingSummary")}
+                {summaryProgressLabel(t, summaryProgress, t("article.generatingSummary"))}
               </Typography>
             </Box>
           )}

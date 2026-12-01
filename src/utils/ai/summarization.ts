@@ -28,6 +28,9 @@ export type SummaryProviderConfig = {
   isCustom?: boolean;
   // Hint shown under the API key field in preferences.
   apiKeyHint?: string;
+  // Output-token cap sent as max_tokens, when the default doesn't suit the
+  // provider (see MAX_OUTPUT_TOKENS).
+  maxOutputTokens?: number;
   // Good summarization models, best first. Only used when the provider's live
   // model list actually contains them (see pickDefaultModel), so a retired
   // entry here is skipped rather than breaking anything.
@@ -41,6 +44,11 @@ export const PROVIDERS: SummaryProviderConfig[] = [
     baseUrl: "https://api.groq.com/openai/v1/chat/completions",
     requiresApiKey: true,
     apiKeyHint: "Get a free key at console.groq.com",
+    // Groq counts the requested max_tokens against its per-minute token limit
+    // (6k–8k TPM on the free tier), so the default 4096 plus a ~10k-char article
+    // is rejected before the model runs. Summaries are capped at 800 words
+    // (~1,100 tokens), so 2048 still leaves room.
+    maxOutputTokens: 2048,
     preferredModels: ["qwen/qwen3-32b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
   },
   {
@@ -148,8 +156,10 @@ export function buildSummarySettings(): SummarySettings {
 
 // Long text takes several model calls (one per chunk, then one to combine);
 // `pass` counts them, 1-based, out of `totalPasses`.
+// While rate-limited, `waiting` gives the seconds until the pass is retried.
 export type SummarizationProgress =
   | { status: "summarizing"; pass: number; totalPasses: number }
+  | { status: "waiting"; seconds: number; pass: number; totalPasses: number }
   | { status: "ready" };
 
 export type ProgressCallback = (progress: SummarizationProgress) => void;
@@ -422,6 +432,72 @@ function stripReasoning(content: string): string {
     .trim();
 }
 
+/** HTTP 429 from the provider, with how long it asked us to wait (if it said). */
+class RateLimitError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterSeconds: number | undefined
+  ) {
+    super(message);
+    this.name = "RateLimitError";
+  }
+}
+
+/** Longest rate-limit wait sat through; longer means a daily/monthly cap, so fail. */
+const MAX_RATE_LIMIT_WAIT_SECONDS = 90;
+/** Retries of one call after rate limits, before giving up. */
+const MAX_RATE_LIMIT_RETRIES = 4;
+/** Wait used when a 429 doesn't say how long to wait. */
+const DEFAULT_RATE_LIMIT_WAIT_SECONDS = 10;
+
+/**
+ * Seconds to wait after a 429: the Retry-After header (seconds or HTTP date),
+ * else a "try again in 1m2.5s" (Groq) or "retry in 41.5s" (Gemini) hint in the
+ * message, else unknown.
+ */
+function retryAfterSeconds(header: string | null | undefined, message: string): number | undefined {
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds);
+    const date = Date.parse(header);
+    if (!Number.isNaN(date)) return Math.max(0, (date - Date.now()) / 1000);
+  }
+  const hint = /(?:try again|retry) in\s+((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)/i.exec(message)?.[1];
+  if (hint) {
+    const [, h = "0", m = "0", sec = "0"] = /^(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?$/.exec(hint) ?? [];
+    const total = Number(h) * 3600 + Number(m) * 60 + Number(sec);
+    if (total > 0) return total;
+  }
+  return undefined;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Run a model call, sitting through short rate-limit waits. Free tiers cap
+ * tokens per minute, so a chunked summary's back-to-back calls can trip the
+ * limit partway; waiting it out beats failing the whole summary. A wait over
+ * MAX_RATE_LIMIT_WAIT_SECONDS (a daily cap) or too many retries rethrows.
+ */
+async function withRateLimitRetry<T>(
+  call: () => Promise<T>,
+  onWait: (seconds: number) => void,
+  onResume: () => void
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (err) {
+      if (!(err instanceof RateLimitError) || attempt >= MAX_RATE_LIMIT_RETRIES) throw err;
+      const seconds = Math.ceil(err.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_WAIT_SECONDS);
+      if (seconds > MAX_RATE_LIMIT_WAIT_SECONDS) throw err;
+      onWait(seconds);
+      await sleep(seconds * 1000);
+      onResume();
+    }
+  }
+}
+
 /** A model reply, and whether the model stopped early at its output limit. */
 type ChatReply = { content: string; cutOff: boolean };
 
@@ -464,7 +540,11 @@ async function callChatApi(
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ error: { message: res.statusText } }));
-    throw new Error(error.error?.message || res.statusText);
+    const message: string = error.error?.message || res.statusText;
+    if (res.status === 429) {
+      throw new RateLimitError(message, retryAfterSeconds(res.headers?.get("retry-after"), message));
+    }
+    throw new Error(message);
   }
 
   const data = await res.json();
@@ -505,6 +585,24 @@ export type SummaryCompleteness = { coverage?: number; cutOff?: boolean };
  * article: based on only its start (text too long to read in full), and/or cut
  * off at the model's output limit. Empty when the summary is complete.
  */
+/**
+ * The status line shown while summarizing: the rate-limit wait, the step of a
+ * multi-pass summary, or `fallback` for a single pass.
+ */
+export function summaryProgressLabel(
+  t: TFunction,
+  progress: SummarizationProgress | null,
+  fallback: string
+): string {
+  if (progress?.status === "waiting") {
+    return t("common.summaryRateLimited", { seconds: progress.seconds });
+  }
+  if (progress?.status === "summarizing" && progress.totalPasses > 1) {
+    return t("common.summaryStep", { pass: progress.pass, total: progress.totalPasses });
+  }
+  return fallback;
+}
+
 export function summaryWarnings(t: TFunction, { coverage, cutOff }: SummaryCompleteness): string[] {
   const warnings: string[] = [];
   if (coverage !== undefined && coverage < 1) {
@@ -566,9 +664,20 @@ export async function summarizeText(
   }
 
   const endpoint = resolveEndpoint(provider, baseUrl);
+  const maxTokens = getProviderConfig(provider)?.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
   let cutOff = false;
+  let pass = 1;
+  let totalPasses = 1;
+  const step = (n: number) => {
+    pass = n;
+    onProgress?.({ status: "summarizing", pass, totalPasses });
+  };
   const askModel = async (prompt: string) => {
-    const reply = await callChatApi(endpoint, apiKey, model, prompt, MAX_OUTPUT_TOKENS);
+    const reply = await withRateLimitRetry(
+      () => callChatApi(endpoint, apiKey, model, prompt, maxTokens),
+      (seconds) => onProgress?.({ status: "waiting", seconds, pass, totalPasses }),
+      () => step(pass)
+    );
     cutOff ||= reply.cutOff;
     return reply.content;
   };
@@ -576,7 +685,7 @@ export async function summarizeText(
   let summary: string;
   let coverage = 1;
   if (source.length <= SINGLE_PASS_MAX_CHARS) {
-    onProgress?.({ status: "summarizing", pass: 1, totalPasses: 1 });
+    step(1);
     summary = await askModel(buildPrompt(source, settings));
   } else {
     const allChunks = chunkText(source, CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS);
@@ -585,14 +694,14 @@ export async function summarizeText(
       const length = (list: string[]) => list.reduce((sum, c) => sum + c.length, 0);
       coverage = length(chunks) / length(allChunks);
     }
-    const totalPasses = chunks.length + 1;
+    totalPasses = chunks.length + 1;
     // Sequential, not parallel: free tiers (e.g. Groq) rate-limit bursts.
     const partSummaries: string[] = [];
     for (const [i, chunk] of chunks.entries()) {
-      onProgress?.({ status: "summarizing", pass: i + 1, totalPasses });
+      step(i + 1);
       partSummaries.push(await askModel(buildPartPrompt(chunk, i, chunks.length, settings)));
     }
-    onProgress?.({ status: "summarizing", pass: totalPasses, totalPasses });
+    step(totalPasses);
     summary = await askModel(buildCombinePrompt(partSummaries, settings));
   }
 
