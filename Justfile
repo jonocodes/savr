@@ -41,6 +41,10 @@ test-build:
 lint-extension:
     npx --yes web-ext@10 lint --self-hosted --source-dir browser-extension
 
+# Check each summarization preset still works (needs GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY; others skipped). Runs weekly in CI.
+check-presets *args:
+    npx tsx scripts/check-presets.ts {{args}}
+
 # Everything the unit-tests CI job runs, in the same order
 ci: lint typecheck test test-workers test-extension test-build lint-extension
 

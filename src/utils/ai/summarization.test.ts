@@ -43,7 +43,7 @@ describe("fetchAvailableModels", () => {
       ],
     });
 
-    const models = await fetchAvailableModels("custom", "key", "https://x/v1/chat/completions");
+    const models = await fetchAvailableModels({ baseUrl: "https://x/v1", apiKey: "key" });
 
     expect(models).toEqual([
       { id: "a" },
@@ -54,13 +54,13 @@ describe("fetchAvailableModels", () => {
 
   it("omits the estimate when the extension is malformed", async () => {
     mockFetch({ data: [{ id: "a", x_savr: { summaries_per_day: "lots" } }] });
-    const models = await fetchAvailableModels("custom", "key", "https://x/v1/chat/completions");
+    const models = await fetchAvailableModels({ baseUrl: "https://x/v1", apiKey: "key" });
     expect(models).toEqual([{ id: "a" }]);
   });
 
   it("derives the /models URL and sends the bearer key", async () => {
     const spy = mockFetch({ data: [] });
-    await fetchAvailableModels("custom", "secret", "https://x/v1/chat/completions");
+    await fetchAvailableModels({ baseUrl: "https://x/v1/chat/completions", apiKey: "secret" });
     expect(spy).toHaveBeenCalledWith("https://x/v1/models", {
       headers: { Authorization: "Bearer secret" },
     });
@@ -68,15 +68,15 @@ describe("fetchAvailableModels", () => {
 
   it("surfaces the provider error message on a failed response", async () => {
     mockFetch({ error: { message: "nope" } }, false, 400);
-    await expect(
-      fetchAvailableModels("custom", "k", "https://x/v1/chat/completions")
-    ).rejects.toThrow("nope");
+    await expect(fetchAvailableModels({ baseUrl: "https://x/v1", apiKey: "k" })).rejects.toThrow(
+      "nope"
+    );
   });
 
-  it("rejects an endpoint that cannot be mapped to /models", async () => {
-    await expect(fetchAvailableModels("custom", "k", "https://x/not-chat")).rejects.toThrow(
-      /chat\/completions/
-    );
+  it("rejects an empty endpoint URL without calling anything", async () => {
+    const spy = mockFetch({ data: [] });
+    await expect(fetchAvailableModels({ baseUrl: " ", apiKey: "k" })).rejects.toThrow(/URL/);
+    expect(spy).not.toHaveBeenCalled();
   });
 });
 
@@ -84,7 +84,7 @@ describe("pickDefaultModel", () => {
   const ids = (...list: string[]) => list.map((id) => ({ id }));
 
   it("keeps the current model when the provider still lists it", () => {
-    expect(pickDefaultModel("groq", ids("a", "llama-3.1-8b-instant"), "a")).toBe("a");
+    expect(pickDefaultModel("other", ids("a", "b"), "a")).toBe("a");
   });
 
   it("prefers the provider's recommended models, in order, over list order", () => {
@@ -100,7 +100,7 @@ describe("pickDefaultModel", () => {
   it("falls back to the highest summaries/day estimate", () => {
     expect(
       pickDefaultModel(
-        "custom",
+        "other",
         [
           { id: "big", estimate: { neuronsPerSummary: 90, summariesPerDay: 100 } },
           { id: "small", estimate: { neuronsPerSummary: 10, summariesPerDay: 900 } },
@@ -114,16 +114,32 @@ describe("pickDefaultModel", () => {
   it("skips models that can't do chat when nothing better is known", () => {
     expect(
       pickDefaultModel(
-        "custom",
+        "other",
         ids("dall-e-3", "nomic-embed-text", "whisper-large-v3", "tts-1", "llama3"),
         "",
       ),
     ).toBe("llama3");
   });
 
+  it("prefers a preset's matching model (OpenRouter's :free) when no suggestion is listed", () => {
+    expect(
+      pickDefaultModel(
+        "openrouter",
+        ids("anthropic/claude-x", "google/gemma-4-31b-it:free", "google/gemma-4-31b-it"),
+        "",
+      ),
+    ).toBe("google/gemma-4-31b-it:free");
+  });
+
+  it("prefers Gemini Flash-Lite, whose free tier allows the most requests", () => {
+    expect(
+      pickDefaultModel("gemini", ids("gemini-2.5-pro", "gemini-flash-latest", "gemini-flash-lite-latest"), ""),
+    ).toBe("gemini-flash-lite-latest");
+  });
+
   it("returns empty for an empty list, and the first model as a last resort", () => {
-    expect(pickDefaultModel("custom", [], "")).toBe("");
-    expect(pickDefaultModel("custom", ids("whisper-1"), "")).toBe("whisper-1");
+    expect(pickDefaultModel("other", [], "")).toBe("");
+    expect(pickDefaultModel("other", ids("whisper-1"), "")).toBe("whisper-1");
   });
 });
 
@@ -135,7 +151,7 @@ function paragraph(tag: string, chars: number): string {
 }
 
 describe("summarizeText", () => {
-  const ENDPOINT = "https://x/v1/chat/completions";
+  const BASE_URL = "https://x/v1";
 
   // Fake chat endpoint: records every prompt and answers call N (1-based) with
   // reply(N) — "reply N" by default. A reply may also give a finish_reason
@@ -162,7 +178,13 @@ describe("summarizeText", () => {
     text: string,
     settings: SummarySettings = DEFAULT_SUMMARY_SETTINGS,
     onProgress?: (p: SummarizationProgress) => void
-  ) => summarizeText(text, settings, "custom", "", "m", onProgress, ENDPOINT);
+  ) =>
+    summarizeText(
+      text,
+      settings,
+      { preset: "other", baseUrl: BASE_URL, apiKey: "", model: "m" },
+      onProgress
+    );
 
   // ~18k chars: over the single-pass limit, three 9k-char chunks.
   const longText = () =>
@@ -403,13 +425,13 @@ describe("coveragePercent", () => {
 });
 
 describe("buildSummaryMeta", () => {
-  const base = { model: "m", provider: "groq", detailLevel: 3 as const, cutOff: false };
+  const base = { model: "m", provider: "gemini" as const, detailLevel: 3 as const, cutOff: false };
 
   it("records partial coverage so the summary can be flagged when viewed later", () => {
     const meta = buildSummaryMeta({ ...base, coverage: 0.2 }, new Date("2026-01-02T03:04:05Z"));
     expect(meta).toEqual({
       model: "m",
-      provider: "groq",
+      provider: "gemini",
       generatedAt: "2026-01-02T03:04:05.000Z",
       detailLevel: 3,
       coverage: 0.2,
