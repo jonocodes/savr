@@ -30,18 +30,14 @@ import { ArrowBack as ArrowBackIcon, Preview as PreviewIcon, ExpandMore as Expan
 import {
   AFTER_EXTERNAL_SAVE_ACTIONS,
   AfterExternalSaveAction,
-  getSummaryProviderFromCookie,
-  getSummaryCustomBaseUrlFromCookie,
-  getApiKeyForProvider,
 } from "~/utils/cookies";
 import {
   summarizeText,
   buildSummarySettings,
-  getProviderConfig,
-  getEffectiveSummaryModel,
   type SummarizationProgress,
   type SummaryResult,
 } from "~/utils/ai/summarization";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
 import { db } from "~/utils/db";
 import { normalizeUrl } from "~/utils/net/url";
 import { useRemoteStorage } from "./RemoteStorageProvider";
@@ -362,20 +358,16 @@ export default function SubmitScreen() {
       return;
     }
 
-    // Get summarization config from cookies
-    const provider = getSummaryProviderFromCookie();
-    const model = getEffectiveSummaryModel(provider);
-    const apiKey = getApiKeyForProvider(provider) || "";
-    const baseUrl = getSummaryCustomBaseUrlFromCookie();
-    const providerConfig = getProviderConfig(provider);
-
-    if (providerConfig?.requiresApiKey && !apiKey) {
-      enqueueSnackbar(t("submit.apiKeyRequired"), { variant: "warning" });
-      return;
-    }
-
-    if (providerConfig?.isCustom && !baseUrl.trim()) {
-      enqueueSnackbar(t("submit.serverUrlRequired"), { variant: "warning" });
+    const saved = getSummaryConnection();
+    const connection = { ...saved, model: effectiveModel(saved) };
+    const problem = connectionProblem(connection);
+    if (problem) {
+      const message = {
+        needsKey: "submit.apiKeyRequired",
+        needsUrl: "submit.serverUrlRequired",
+        needsModel: "submit.modelRequired",
+      };
+      enqueueSnackbar(t(message[problem]), { variant: "warning" });
       return;
     }
 
@@ -403,13 +395,10 @@ export default function SubmitScreen() {
       const result = await summarizeText(
         plainText,
         buildSummarySettings(),
-        provider,
-        apiKey,
-        model,
+        connection,
         (progress) => {
           setSummaryProgress(progress);
         },
-        baseUrl,
       );
 
       setTestSummary(result);

@@ -82,21 +82,12 @@ import {
   setAfterExternalSaveInCookie,
   getSummarizationEnabledFromCookie,
   setSummarizationEnabledInCookie,
-  getSummaryProviderFromCookie,
-  setSummaryProviderInCookie,
-  getSummaryModelForProvider,
-  setSummaryModelForProvider,
-  getSummaryCustomBaseUrlFromCookie,
-  setSummaryCustomBaseUrlInCookie,
-  getApiKeyForProvider,
-  setApiKeyForProvider,
   getSummarySettingsFromCookie,
   setSummarySettingsInCookie,
   AFTER_EXTERNAL_SAVE_ACTIONS,
   AfterExternalSaveAction,
 } from "~/utils/cookies";
 import {
-  PROVIDERS,
   TONE_OPTIONS,
   FOCUS_OPTIONS,
   FORMAT_OPTIONS,
@@ -104,11 +95,23 @@ import {
   testApiConnection,
   fetchAvailableModels,
   pickDefaultModel,
-  getProviderConfig,
-  type SummaryProvider,
   type DetailLevel,
   type AvailableModel,
 } from "~/utils/ai/summarization";
+import {
+  PRESETS,
+  DEFAULT_PRESET,
+  choosePreset,
+  effectiveModel,
+  getPreset,
+  getSummaryConnection,
+  normalizeBaseUrl,
+  setSummaryApiKey,
+  setSummaryBaseUrl,
+  setSummaryModel,
+  type PresetId,
+  type SummaryConnection,
+} from "~/utils/ai/connection";
 import { isPWAMode, isTouchOnlyDevice } from "~/utils/net/network";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "~/utils/db";
@@ -256,12 +259,21 @@ export default function PreferencesScreen() {
   const [publicExportState, setPublicExportState] =
     useState<PublicExportState>(getPublicExportState);
   const [summarizationEnabled, setSummarizationEnabled] = useState<boolean>(false);
-  const [summaryProvider, setSummaryProvider] = useState<SummaryProvider>("groq");
-  const [summaryModel, setSummaryModel] = useState<string>("");
-  const [summaryBaseUrl, setSummaryBaseUrl] = useState<string>("");
+  const [connection, setConnection] = useState<SummaryConnection>({
+    preset: DEFAULT_PRESET,
+    baseUrl: "",
+    apiKey: "",
+    model: "",
+  });
+  // The endpoint URL as typed; saved (normalized) when the field loses focus,
+  // so partial URLs never get keys or models stored against them.
+  const [urlDraft, setUrlDraft] = useState<string>("");
   const [availableModels, setAvailableModels] = useState<AvailableModel[]>([]);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
-  const [apiKey, setApiKey] = useState<string>("");
+  // Result of the last model-list fetch, shown under the key field.
+  const [modelsStatus, setModelsStatus] = useState<
+    { ok: true; count: number } | { ok: false; detail: string } | null
+  >(null);
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTestingApi, setIsTestingApi] = useState(false);
   const [summarySettings, setSummarySettings] = useState(DEFAULT_SUMMARY_SETTINGS);
@@ -317,12 +329,9 @@ export default function PreferencesScreen() {
 
     // Load summarization settings from cookies
     setSummarizationEnabled(getSummarizationEnabledFromCookie());
-    const savedProvider = getSummaryProviderFromCookie() as SummaryProvider;
-    setSummaryProvider(savedProvider);
-    setSummaryModel(getSummaryModelForProvider(savedProvider));
-    setSummaryBaseUrl(getSummaryCustomBaseUrlFromCookie());
-    const savedKey = getApiKeyForProvider(savedProvider);
-    if (savedKey) setApiKey(savedKey);
+    const savedConnection = getSummaryConnection();
+    setConnection(savedConnection);
+    setUrlDraft(savedConnection.baseUrl);
     const savedSettings = getSummarySettingsFromCookie();
     setSummarySettings({
       detailLevel: savedSettings.detailLevel as DetailLevel,
@@ -510,55 +519,64 @@ export default function PreferencesScreen() {
   // overwrite the list from a newer one.
   const modelsRequestId = React.useRef(0);
 
-  const handleProviderChange = (provider: SummaryProvider) => {
-    setSummaryProvider(provider);
-    setSummaryProviderInCookie(provider);
-    // Load API key and model for this provider
-    const savedKey = getApiKeyForProvider(provider);
-    setApiKey(savedKey || "");
-    setSummaryModel(getSummaryModelForProvider(provider));
-    // Fetched model list belongs to the previous provider — drop it, and
-    // invalidate any in-flight fetch so it can't land on the new provider.
+  // A different endpoint: the fetched list and its status belong to the old
+  // one, and any in-flight fetch must not land on the new one.
+  const switchConnection = (next: SummaryConnection) => {
+    setConnection(next);
+    setUrlDraft(next.baseUrl);
     setAvailableModels([]);
+    setModelsStatus(null);
     modelsRequestId.current++;
     setIsFetchingModels(false);
   };
 
-  // Fetch the provider's model list and, if the current model isn't in it,
+  const handlePresetChange = (preset: PresetId) => switchConnection(choosePreset(preset));
+
+  const commitUrlDraft = () => {
+    if (normalizeBaseUrl(urlDraft) === connection.baseUrl) {
+      setUrlDraft(connection.baseUrl);
+      return;
+    }
+    switchConnection(setSummaryBaseUrl(urlDraft));
+  };
+
+  // Fetch the endpoint's model list and, if the current model isn't in it,
   // switch to a sensible default. Resolves to the model now in use. `silent` is
   // for background refreshes (key entered, Test pressed) — those shouldn't
-  // toast on every keystroke.
+  // toast on every keystroke; the status line under the key shows the result.
   const loadModels = async ({ silent }: { silent: boolean }): Promise<string> => {
-    const providerConfig = getProviderConfig(summaryProvider);
-    if (providerConfig?.requiresApiKey && !apiKey.trim()) {
-      if (!silent) enqueueSnackbar(t("prefs.enterApiKeyFirst"), { variant: "warning" });
-      return summaryModel;
-    }
-    if (providerConfig?.isCustom && !summaryBaseUrl.trim()) {
+    if (!connection.baseUrl) {
       if (!silent) enqueueSnackbar(t("prefs.enterServerUrlFirst"), { variant: "warning" });
-      return summaryModel;
+      return connection.model;
+    }
+    if (getPreset(connection.preset).requiresApiKey && !connection.apiKey.trim()) {
+      if (!silent) enqueueSnackbar(t("prefs.enterApiKeyFirst"), { variant: "warning" });
+      return connection.model;
     }
     const requestId = ++modelsRequestId.current;
     setIsFetchingModels(true);
     try {
-      const models = await fetchAvailableModels(summaryProvider, apiKey, summaryBaseUrl);
-      if (requestId !== modelsRequestId.current) return summaryModel;
+      const models = await fetchAvailableModels(connection);
+      if (requestId !== modelsRequestId.current) return connection.model;
       if (models.length === 0) {
+        setModelsStatus({ ok: false, detail: t("prefs.noModels") });
         if (!silent) enqueueSnackbar(t("prefs.noModels"), { variant: "warning" });
-        return summaryModel;
+        return connection.model;
       }
       setAvailableModels(models);
-      const model = pickDefaultModel(summaryProvider, models, summaryModel);
-      if (model !== summaryModel) handleModelChange(model);
+      setModelsStatus({ ok: true, count: models.length });
+      const model = pickDefaultModel(connection.preset, models, connection.model);
+      if (model !== connection.model) handleModelChange(model);
       if (!silent)
         enqueueSnackbar(t("prefs.foundModels", { count: models.length }), { variant: "success" });
       return model;
     } catch (error) {
-      if (!silent && requestId === modelsRequestId.current) {
+      if (requestId === modelsRequestId.current) {
         const detail = error instanceof Error ? error.message : t("prefs.unknownError");
-        enqueueSnackbar(t("prefs.fetchModelsFailed", { detail }), { variant: "error" });
+        setModelsStatus({ ok: false, detail: t("prefs.fetchModelsFailed", { detail }) });
+        if (!silent) enqueueSnackbar(t("prefs.fetchModelsFailed", { detail }), { variant: "error" });
       }
-      return summaryModel;
+      return connection.model;
     } finally {
       if (requestId === modelsRequestId.current) setIsFetchingModels(false);
     }
@@ -566,7 +584,7 @@ export default function PreferencesScreen() {
 
   const handleRefreshModels = () => loadModels({ silent: false });
 
-  // Proactively (re)load models whenever the credentials change — including
+  // Proactively (re)load models whenever the connection changes — including
   // on first render with a saved key. Debounced so typing a key doesn't fire
   // a request per keystroke.
   React.useEffect(() => {
@@ -574,43 +592,37 @@ export default function PreferencesScreen() {
     const timer = setTimeout(() => void loadModels({ silent: true }), 600);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summarizationEnabled, summaryProvider, apiKey, summaryBaseUrl]);
+  }, [summarizationEnabled, connection.baseUrl, connection.apiKey]);
 
   function handleModelChange(model: string) {
     setSummaryModel(model);
-    setSummaryModelForProvider(summaryProvider, model);
+    setConnection((current) => ({ ...current, model }));
   }
 
-  const handleBaseUrlChange = (url: string) => {
-    setSummaryBaseUrl(url);
-    setSummaryCustomBaseUrlInCookie(url);
-  };
-
   const handleApiKeyChange = (key: string) => {
-    setApiKey(key);
-    setApiKeyForProvider(summaryProvider, key || null);
+    setSummaryApiKey(key);
+    setConnection((current) => ({ ...current, apiKey: key }));
   };
 
   const handleTestApiConnection = async () => {
-    const providerConfig = getProviderConfig(summaryProvider);
-    if (providerConfig?.requiresApiKey && !apiKey.trim()) {
-      enqueueSnackbar(t("prefs.enterApiKeyFirst"), { variant: "warning" });
+    if (!connection.baseUrl) {
+      enqueueSnackbar(t("prefs.enterServerUrlFirst"), { variant: "warning" });
       return;
     }
-    if (providerConfig?.isCustom && !summaryBaseUrl.trim()) {
-      enqueueSnackbar(t("prefs.enterServerUrlFirst"), { variant: "warning" });
+    if (getPreset(connection.preset).requiresApiKey && !connection.apiKey.trim()) {
+      enqueueSnackbar(t("prefs.enterApiKeyFirst"), { variant: "warning" });
       return;
     }
     setIsTestingApi(true);
     try {
       // Refresh the model list first: it picks a model if none is chosen yet,
       // and is useful even when the selected model is why the test fails.
-      const model = (await loadModels({ silent: true })) || summaryModel;
+      const model = (await loadModels({ silent: true })) || effectiveModel(connection);
       if (!model) {
         enqueueSnackbar(t("prefs.chooseModelFirst"), { variant: "warning" });
         return;
       }
-      const result = await testApiConnection(summaryProvider, apiKey, model, summaryBaseUrl);
+      const result = await testApiConnection({ ...connection, model });
       if (result.success) {
         enqueueSnackbar(t("prefs.apiSuccess"), { variant: "success" });
       } else {
@@ -996,48 +1008,83 @@ export default function PreferencesScreen() {
 
             {summarizationEnabled && (
               <>
-                <SettingField label={t("prefs.llmProvider")}>
+                <SettingField label={t("prefs.llmProvider")} hint={t("prefs.providerHint")}>
                   <ChipGroup
-                    options={PROVIDERS.map((p) => ({
+                    options={PRESETS.map((p) => ({
                       value: p.id,
                       label: t("prefs.provider." + p.id),
                     }))}
-                    value={summaryProvider}
-                    onChange={handleProviderChange}
+                    value={connection.preset}
+                    onChange={handlePresetChange}
                   />
                 </SettingField>
 
-                {getProviderConfig(summaryProvider)?.isCustom && (
-                  <SettingField
-                    label={t("prefs.serverUrl")}
-                    hint={t("prefs.serverUrlHint")}
-                  >
-                    <TextField
-                      value={summaryBaseUrl}
-                      onChange={(e) => handleBaseUrlChange(e.target.value)}
-                      fullWidth
-                      size="small"
-                      placeholder="http://localhost:8080/v1/chat/completions"
-                    />
-                  </SettingField>
-                )}
+                <SettingField
+                  label={t("prefs.endpointUrl")}
+                  hint={
+                    connection.preset === "local" || connection.preset === "other"
+                      ? t("prefs.endpointUrlHint." + connection.preset)
+                      : t("prefs.endpointUrlHint.preset", {
+                          name: t("prefs.provider." + connection.preset),
+                        })
+                  }
+                >
+                  <TextField
+                    value={urlDraft}
+                    onChange={(e) => setUrlDraft(e.target.value)}
+                    onBlur={commitUrlDraft}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitUrlDraft();
+                    }}
+                    fullWidth
+                    size="small"
+                    placeholder={t("prefs.endpointUrlPlaceholder")}
+                    inputProps={{
+                      "aria-label": t("prefs.endpointUrl"),
+                      spellCheck: false,
+                      autoCapitalize: "off",
+                      autoCorrect: "off",
+                      style: { fontFamily: "monospace" },
+                    }}
+                  />
+                </SettingField>
 
                 <SettingField
-                  label={t("prefs.apiKey")}
+                  label={
+                    getPreset(connection.preset).requiresApiKey
+                      ? t("prefs.apiKey")
+                      : t("prefs.apiKeyOptional")
+                  }
                   hint={
-                    getProviderConfig(summaryProvider)?.apiKeyHint
-                      ? t("prefs.apiKeyHint." + summaryProvider)
-                      : undefined
+                    <>
+                      {t("prefs.apiKeyHint." + connection.preset)}
+                      {getPreset(connection.preset).keyUrl && (
+                        <>
+                          {" "}
+                          <Link
+                            href={getPreset(connection.preset).keyUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {t("prefs.getKeyAt", {
+                              site: getPreset(connection.preset).keyUrl!.replace(/^https:\/\//, ""),
+                            })}{" "}
+                            ↗
+                          </Link>
+                        </>
+                      )}
+                    </>
                   }
                 >
                   <Box sx={{ display: "flex", gap: 1 }}>
                     <TextField
-                      value={apiKey}
+                      value={connection.apiKey}
                       onChange={(e) => handleApiKeyChange(e.target.value)}
                       fullWidth
                       size="small"
                       type={showApiKey ? "text" : "password"}
                       placeholder={t("prefs.apiKeyPlaceholder")}
+                      inputProps={{ "aria-label": t("prefs.apiKey") }}
                       InputProps={{
                         endAdornment: (
                           <InputAdornment position="end">
@@ -1065,15 +1112,29 @@ export default function PreferencesScreen() {
                       onClick={handleTestApiConnection}
                       disabled={
                         isTestingApi ||
-                        ((getProviderConfig(summaryProvider)?.requiresApiKey ?? true)
-                          ? !apiKey.trim()
-                          : false)
+                        !connection.baseUrl ||
+                        (getPreset(connection.preset).requiresApiKey && !connection.apiKey.trim())
                       }
                       sx={{ minWidth: 64, flexShrink: 0 }}
                     >
                       {isTestingApi ? <CircularProgress size={20} /> : t("prefs.testButton")}
                     </Button>
                   </Box>
+                  {modelsStatus && (
+                    <Typography
+                      variant="caption"
+                      role="status"
+                      sx={{
+                        display: "block",
+                        mt: 0.75,
+                        color: modelsStatus.ok ? "success.main" : "warning.main",
+                      }}
+                    >
+                      {modelsStatus.ok
+                        ? `✓ ${t("prefs.connectedModels", { count: modelsStatus.count })}`
+                        : `⚠ ${modelsStatus.detail}`}
+                    </Typography>
+                  )}
                 </SettingField>
 
                 <SettingField label={t("prefs.model")}>
@@ -1082,7 +1143,7 @@ export default function PreferencesScreen() {
                       // No list fetched yet — let the user type a model id. The
                       // list loads once credentials are set, or via ↻.
                       <TextField
-                        value={summaryModel}
+                        value={connection.model}
                         onChange={(e) => handleModelChange(e.target.value)}
                         fullWidth
                         size="small"
@@ -1094,7 +1155,9 @@ export default function PreferencesScreen() {
                           value={
                             // Keep the current selection valid even if it isn't
                             // in the fetched list.
-                            availableModels.some((m) => m.id === summaryModel) ? summaryModel : ""
+                            availableModels.some((m) => m.id === connection.model)
+                              ? connection.model
+                              : ""
                           }
                           displayEmpty
                           // Show just the id in the closed field; the estimate

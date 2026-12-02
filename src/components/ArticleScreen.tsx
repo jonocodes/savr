@@ -98,16 +98,10 @@ import {
   buildSummaryMeta,
   summaryWarnings,
   buildSummarySettings,
-  getProviderConfig,
-  getEffectiveSummaryModel,
   type SummarizationProgress,
 } from "~/utils/ai/summarization";
-import {
-  getSummarizationEnabledFromCookie,
-  getSummaryProviderFromCookie,
-  getSummaryCustomBaseUrlFromCookie,
-  getApiKeyForProvider,
-} from "~/utils/cookies";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
+import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 
 interface Props {
   /**
@@ -281,19 +275,12 @@ export default function ArticleScreen(_props: Props) {
       return;
     }
 
-    const provider = getSummaryProviderFromCookie();
-    const model = getEffectiveSummaryModel(provider);
-    const apiKey = getApiKeyForProvider(provider) || "";
-    const baseUrl = getSummaryCustomBaseUrlFromCookie();
-    const providerConfig = getProviderConfig(provider);
-
-    if (providerConfig?.requiresApiKey && !apiKey) {
-      enqueueSnackbar(t("article.setApiKey"), { variant: "warning" });
-      return;
-    }
-
-    if (providerConfig?.isCustom && !baseUrl.trim()) {
-      enqueueSnackbar(t("article.setServerUrl"), { variant: "warning" });
+    const saved = getSummaryConnection();
+    const connection = { ...saved, model: effectiveModel(saved) };
+    const problem = connectionProblem(connection);
+    if (problem) {
+      const message = { needsKey: "article.setApiKey", needsUrl: "article.setServerUrl", needsModel: "article.setModel" };
+      enqueueSnackbar(t(message[problem]), { variant: "warning" });
       return;
     }
 
@@ -307,15 +294,12 @@ export default function ArticleScreen(_props: Props) {
       const { summary, coverage, cutOff } = await summarizeText(
         articleText,
         settings,
-        provider,
-        apiKey,
-        model,
+        connection,
         (progress) => setSummaryProgress(progress),
-        baseUrl,
       );
       const summaryMeta = buildSummaryMeta({
-        model,
-        provider,
+        model: connection.model,
+        provider: connection.preset,
         detailLevel: settings.detailLevel,
         coverage,
         cutOff,
@@ -333,8 +317,8 @@ export default function ArticleScreen(_props: Props) {
       console.error("Summarization failed:", error);
       recordLog("error", "summary", "Manual summarization failed", {
         slug: article.slug,
-        provider,
-        model,
+        provider: connection.preset,
+        model: connection.model,
         error: errorMessage(error),
       });
       const detail = error instanceof Error ? error.message : t("article.unknownError");

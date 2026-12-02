@@ -36,14 +36,9 @@ import {
   buildSummaryMeta,
   buildSummarySettings,
   coveragePercent,
-  getEffectiveSummaryModel,
-  type SummaryProvider,
 } from "~/utils/ai/summarization";
-import {
-  getSummarizationEnabledFromCookie,
-  getSummaryProviderFromCookie,
-  getApiKeyForProvider,
-} from "~/utils/cookies";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
+import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 import { convertToHtml, detectContentType } from "./contentType";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { t } from "./messages";
@@ -878,30 +873,25 @@ async function persistArticle(
 
   await storageClient?.storeFile("text/html", getFilePathContent(article.slug), rendered);
 
-  // Generate AI summary (if enabled in preferences and API key is configured)
+  // Generate AI summary (if enabled in preferences and the connection is usable:
+  // a URL, a key where the preset needs one, and a model)
   const summarizationEnabled = getSummarizationEnabledFromCookie();
-  const provider = getSummaryProviderFromCookie() as SummaryProvider;
-  const apiKey = getApiKeyForProvider(provider);
+  const savedConnection = getSummaryConnection();
+  const connection = { ...savedConnection, model: effectiveModel(savedConnection) };
+  const provider = connection.preset;
 
-  if (summarizationEnabled && apiKey) {
+  if (summarizationEnabled && !connectionProblem(connection)) {
     sendMessageWithLog(80, t("generatingSummary"));
     try {
       const plainText = extractTextFromHtml(content);
       if (plainText.length > 100) {
-        const model = getEffectiveSummaryModel(provider);
         const settings = buildSummarySettings();
-        const { summary, coverage, cutOff } = await summarizeText(
-          plainText,
-          settings,
-          provider,
-          apiKey,
-          model
-        );
+        const { summary, coverage, cutOff } = await summarizeText(plainText, settings, connection);
         if (summary) {
           article.summary = summary;
           // Kept in summaryMeta so the article screen flags an incomplete summary.
           article.summaryMeta = buildSummaryMeta({
-            model,
+            model: connection.model,
             provider,
             detailLevel: settings.detailLevel,
             coverage,

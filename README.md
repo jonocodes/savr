@@ -178,12 +178,21 @@ Note that you don't need to sync your articles to a cloud service for them to be
 
 Savr can automatically generate summaries of your saved articles using an LLM to create concise summaries when you save new articles. Any provider with an OpenAI-compatible chat-completions endpoint works — including cloud services and local model servers.
 
-**Supported Providers:**
-- **Groq** - Fast, free summarization (Qwen and Llama models)
-- **OpenAI** - GPT models for high-quality summaries
-- **Gemini** - Google's models via their OpenAI-compatible endpoint
-- **Local / Custom** - Point at any OpenAI-compatible server (llama.cpp's `llama-server`, Ollama, LM Studio, vLLM, OpenRouter, ...) by entering its URL and a model name
-- **Cloudflare Workers AI (self-hosted)** - Deploy the included worker in [`infra/cloudflare-ai`](./infra/cloudflare-ai) to use Cloudflare's free Workers AI tier behind an OpenAI-compatible URL, with a server-side model whitelist. Enter the worker's `/v1/chat/completions` URL as a **Local / Custom** provider.
+**Providers:** Savr speaks one protocol: the OpenAI-compatible `POST {base}/chat/completions` (plus `GET {base}/models` for the model list). A provider is therefore just an **endpoint URL**, an **API key** and a **model**. Preferences offers a few presets that only fill in the URL:
+
+| Preset | Endpoint URL | Notes |
+|---|---|---|
+| **Gemini** (default) | `https://generativelanguage.googleapis.com/v1beta/openai` | Free key, no card, at [aistudio.google.com/apikey](https://aistudio.google.com/apikey); free until you add billing to the Google project. Savr suggests Flash-Lite, whose free tier allows the most requests a day. |
+| **OpenRouter** | `https://openrouter.ai/api/v1` | One key for hundreds of models. Models ending in `:free` cost nothing (50 requests a day, or 1,000 once you've bought $10 of credit); Savr picks one if you haven't chosen a model. |
+| **OpenAI** | `https://api.openai.com/v1` | Paid per request. |
+| **Local server** | `http://localhost:8080/v1` | llama.cpp's `llama-server` default; edit for Ollama (`http://localhost:11434/v1`), LM Studio, vLLM, etc. Key optional. |
+| **Other…** | (you type it) | Anything else OpenAI-compatible: Groq (`https://api.groq.com/openai/v1`), the self-hosted [Cloudflare Workers AI worker](./infra/cloudflare-ai), a proxy… |
+
+The URL field accepts either the base URL or a full `…/chat/completions` URL (it's trimmed to the base). Typing a preset's own URL selects that preset; a URL on localhost, a private network address or a tailnet (`*.ts.net`) shows as **Local server**. Keys and the chosen model are stored **per URL** in your browser, so switching presets brings each one back. When a typed URL is corrected on the same host the key carries over; a key is never carried to a different host.
+
+Settings saved before presets existed (a Groq/OpenAI/Gemini/Custom provider choice) are migrated on first load, keys included: a Groq setup becomes **Other…** with the Groq URL, so it keeps working.
+
+**Cloudflare Workers AI (self-hosted):** deploy the included worker in [`infra/cloudflare-ai`](./infra/cloudflare-ai) to use Cloudflare's free Workers AI tier behind an OpenAI-compatible URL, with a server-side model whitelist, then enter its URL under **Other…**.
 
 **Customization Options:**
 - **Detail Level** - From brief overviews to comprehensive summaries
@@ -194,9 +203,11 @@ Savr can automatically generate summaries of your saved articles using an LLM to
 
 **Long articles:** text up to ~12,000 characters (~2,000 words) is summarized in one request. Longer text — longform articles, hour-long transcripts — is split on paragraph/sentence boundaries into ~9,000-character chunks (with a little overlap), each chunk is summarized, and the part summaries are combined into one final summary in a last request. Your detail/tone/format settings shape that final summary, and the focus setting also guides each part; a custom prompt is applied in the combine step, with `{text}` being the part summaries. While this runs, the progress line shows which step it's on (e.g. "step 2 of 4"). Usage is capped at 8 chunks (~70,000 characters, so at most 9 requests per summary); beyond that only the beginning is summarized. Savr then always tells you: a warning above the summary says what percentage of the article it covers (recorded as `summaryMeta.coverage`, so it persists and shows whenever the summary is viewed), the snackbar after generating says so, and so does the ingestion log for summaries made while saving. The same warning appears if the model hit its output length limit on any request (`finish_reason: "length"`), since the summary may then stop mid-way or be missing content (recorded as `summaryMeta.cutOff`).
 
-To enable summarization, go to Preferences and toggle on "Enable summarization". For cloud providers you'll need to provide an API key from your chosen provider (Groq offers free API keys). For the **Local / Custom** provider, enter the server's chat-completions URL (e.g. `http://localhost:8080/v1/chat/completions`) and the model name; an API key is usually optional.
+To enable summarization, go to Preferences and toggle on "Enable summarization", pick a preset (or type a URL), and add a key if the provider needs one. A status line under the key shows whether the endpoint answered ("Connected · N models"). Summaries made while saving an article run whenever the connection is complete: a URL, a key where the preset needs one, and a model.
 
-To choose a model, either type its id directly or pick from the provider's current model list, fetched live from its `/v1/models` endpoint. The list loads automatically once credentials are set (when the API key or server URL changes, when Preferences opens with a saved key, and when **Test** is pressed); the **refresh** button beside the model field re-fetches it on demand. If no model is chosen yet, or the saved one is no longer listed, Savr picks one: the first of a short per-provider list of good summarization models that the provider actually lists, otherwise the model with the most summaries/day, otherwise the first chat model. The choice is remembered per provider, like API keys. Model lists themselves are never hardcoded, so they never go stale.
+To choose a model, either type its id directly or pick from the endpoint's current model list, fetched live from `GET {base}/models`. The list loads automatically once the connection is set (when the key or URL changes, when Preferences opens with a saved key, and when **Test** is pressed); the **refresh** button beside the model field re-fetches it on demand. If no model is chosen yet, or the saved one is no longer listed, Savr picks one: the first of the preset's suggested models that the endpoint actually lists, otherwise a model matching the preset's pattern (OpenRouter's `:free`), otherwise the model with the most summaries/day, otherwise the first chat model. Model lists themselves are never hardcoded, so they never go stale.
+
+**Keeping presets working:** `just check-presets` checks every preset that has a key in the environment (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`): the model list loads, a suggested model is still listed, and a one-line chat request is answered. A [weekly GitHub Actions run](.github/workflows/check-presets.yml) does the same with repository secrets (`PRESET_CHECK_GEMINI_API_KEY`, `PRESET_CHECK_OPENROUTER_API_KEY`, `PRESET_CHECK_OPENAI_API_KEY`) and opens an issue when a preset fails.
 
 > **Note:** summaries are requested directly from your browser, so the provider must send permissive CORS headers. The major cloud providers and llama.cpp's `llama-server` do this by default. Ollama needs `OLLAMA_ORIGINS=*` (or your app's origin) set in its environment to allow browser requests.
 
