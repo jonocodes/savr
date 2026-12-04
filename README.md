@@ -247,6 +247,8 @@ Savr is meant to work on whatever device you read on, so the minimum browser is 
 - **Best effort** means the code is still compiled to run there (`build.target` in `vite.config.ts`), and saving articles works (`src/utils/net/timeoutSignal.ts` stands in for a fetch timeout these versions lack). Some styling can be off, because the UI library uses newer CSS such as `color-mix()`.
 - Anything older than iOS 15.4 is not expected to work.
 
+CI checks this on every pull request: the **Old browsers** workflow (`.github/workflows/old-browsers.yml`) loads the built app in WebKit 16.4 and 15.4 (the engines of those Safari versions) and walks the main screens.
+
 Before raising these numbers (a library upgrade that needs newer browsers, or changing `build.target`), check the analytics for how many people are on the versions being dropped.
 
 ## E2E testing
