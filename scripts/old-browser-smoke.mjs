@@ -32,6 +32,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const page = await ctx.newPage();
 const problems = [];
 page.on("pageerror", (e) => problems.push(`PAGEERROR ${page.url()}: ${e.message}`));
+page.on("requestfailed", (r) => problems.push(`requestfailed ${r.url()}: ${r.failure()?.errorText}`));
 page.on("console", (m) => {
   if (m.type() === "error") problems.push(`console.error ${page.url()}: ${m.text().slice(0, 200)}`);
 });
@@ -40,6 +41,9 @@ const results = [];
 async function step(name, fn) {
   try {
     await fn();
+    // Let lazy chunks (e.g. the remoteStorage widget) finish loading before
+    // moving on, so a navigation can't cancel them mid-import.
+    await page.waitForLoadState("networkidle");
     results.push(`ok    ${name}`);
   } catch (e) {
     results.push(`FAIL  ${name}: ${e.message.split("\n")[0]}`);
@@ -67,16 +71,16 @@ await step("load-list", async () => {
     articles
   );
   await page.reload();
-  await page.getByText("Sample article number 1").waitFor({ timeout: 10000 });
+  await page.locator("text=Sample article number 1").first().waitFor({ timeout: 10000 });
 });
 await step("list-item-menu", async () => {
   await page.locator('[data-testid="MoreVertIcon"]').first().click();
-  await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
+  await page.locator("[role=menuitem]").first().waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
 });
 await step("prefs", async () => {
   await page.goto(base + "/prefs");
-  await page.getByText(/Bookmarklet/).first().waitFor({ timeout: 10000 });
+  await page.locator("text=Bookmarklet").first().waitFor({ timeout: 10000 });
 });
 await step("submit", async () => {
   await page.goto(base + "/submit");
@@ -88,8 +92,8 @@ await step("diagnostics", async () => {
 });
 await step("article-menu", async () => {
   await page.goto(base + "/article/sample-1");
-  await page.getByTestId("article-page-menu-button").click({ timeout: 10000 });
-  await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
+  await page.locator("[data-testid=article-page-menu-button]").click({ timeout: 10000 });
+  await page.locator("[role=menuitem]").first().waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
 });
 
