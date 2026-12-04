@@ -418,7 +418,7 @@ export default function DiagnosticsScreen() {
             <Typography variant="h4" component="h1" gutterBottom>
               {t("diagnostics.title")}
             </Typography>
-            <Typography variant="body1" color="text.secondary">
+            <Typography variant="body1" sx={{ color: "text.secondary" }}>
               {t("diagnostics.loadingArticles")}
             </Typography>
           </Paper>
@@ -580,9 +580,11 @@ export default function DiagnosticsScreen() {
                   ) : (
                     <Typography
                       variant="body2"
-                      color="text.secondary"
-                      sx={{ textAlign: "center", py: 2 }}
-                    >
+                      sx={{
+                        color: "text.secondary",
+                        textAlign: "center",
+                        py: 2,
+                      }}>
                       {t("diagnostics.noEventsYet")}
                     </Typography>
                   )}
@@ -626,7 +628,12 @@ export default function DiagnosticsScreen() {
                 </Button>
               </Box>
             </Box>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.logDescription")}
             </Typography>
             <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
@@ -717,7 +724,7 @@ export default function DiagnosticsScreen() {
                   textAlign: "center",
                 }}
               >
-                <Typography variant="body1" color="text.secondary">
+                <Typography variant="body1" sx={{ color: "text.secondary" }}>
                   {logFilter === "all"
                     ? t("diagnostics.noLogEntries")
                     : t("diagnostics.noLogEntriesFiltered")}
@@ -730,7 +737,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.pageInfoTitle")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.pageInfoDescription")}
             </Typography>
             <Typography variant="body2" component="pre" sx={{ wordBreak: "break-all" }}>
@@ -800,7 +812,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.networkInfoTitle")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.networkInfoDescription")}
             </Typography>
             <Typography variant="body2" component="pre" sx={{ wordBreak: "break-all" }}>
@@ -862,7 +879,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.currentStatusTitle")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.currentStatusDescription")}
             </Typography>
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -947,7 +969,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.syncIndicatorPreview")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {isNetworkSupported && syncStatus !== "disabled"
                 ? t("diagnostics.indicatorStatesDescription")
                 : t("diagnostics.indicatorHiddenDescription")}
@@ -1052,7 +1079,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.proxyHealthTitle")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.proxyHealthDescription")}
             </Typography>
             <Typography
@@ -1096,7 +1128,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.buildEnvTitle")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.buildEnvDescription")}
             </Typography>
             <Typography variant="body2" component="pre" sx={{ wordBreak: "break-all" }}>
@@ -1161,7 +1198,12 @@ export default function DiagnosticsScreen() {
             <Typography variant="h6" component="h3" gutterBottom>
               {t("diagnostics.indexedDbTitle")}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 2,
+              }}>
               {t("diagnostics.indexedDbDescription")}
             </Typography>
             <Typography variant="body2" component="pre" sx={{ wordBreak: "break-all" }}>
@@ -1234,7 +1276,7 @@ export default function DiagnosticsScreen() {
                 textAlign: "center",
               }}
             >
-              <Typography variant="body1" color="text.secondary">
+              <Typography variant="body1" sx={{ color: "text.secondary" }}>
                 {isScanningDangling
                   ? t("diagnostics.scanningDirs")
                   : t("diagnostics.noDanglingFound")}
@@ -1349,7 +1391,7 @@ export default function DiagnosticsScreen() {
                 textAlign: "center",
               }}
             >
-              <Typography variant="body1" color="text.secondary">
+              <Typography variant="body1" sx={{ color: "text.secondary" }}>
                 {isScanningOrphaned
                   ? t("diagnostics.scanningOrphaned")
                   : t("diagnostics.noOrphanedFound")}
@@ -1367,7 +1409,7 @@ export default function DiagnosticsScreen() {
                 textAlign: "center",
               }}
             >
-              <Typography variant="body1" color="text.secondary">
+              <Typography variant="body1" sx={{ color: "text.secondary" }}>
                 {t("diagnostics.noArticlesFound")}
               </Typography>
             </Box>
