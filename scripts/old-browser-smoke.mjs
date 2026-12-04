@@ -74,7 +74,7 @@ await step("load-list", async () => {
   await page.locator("text=Sample article number 1").first().waitFor({ timeout: 10000 });
 });
 await step("list-item-menu", async () => {
-  await page.locator('[data-testid="MoreVertIcon"]').first().click();
+  await page.locator("[data-testid=article-menu-button]").first().click();
   await page.locator("[role=menuitem]").first().waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
 });
