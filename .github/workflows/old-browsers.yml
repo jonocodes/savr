@@ -1,0 +1,63 @@
+name: Old browsers
+
+# Checks the README's "Browser support" promise: the built app loads and its
+# main screens work in the oldest Safari engines we claim. Playwright's Docker
+# images ship WebKit builds matching old Safari releases.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Supported floor: Safari / iOS 16.4
+          - safari: "16.4"
+            playwright: "1.32.3"
+            image: mcr.microsoft.com/playwright:v1.32.3-jammy
+            required: true
+          # Best-effort floor: Safari / iOS 15.4
+          - safari: "15.4"
+            playwright: "1.22.2"
+            image: mcr.microsoft.com/playwright:v1.22.2-focal
+            required: false
+    name: WebKit ${{ matrix.safari }}${{ !matrix.required && ' (best effort)' || '' }}
+    container: ${{ matrix.image }}
+    continue-on-error: ${{ !matrix.required }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Install the matching Playwright client
+        run: mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@${{ matrix.playwright }}
+      - name: Smoke test
+        run: node scripts/old-browser-smoke.mjs /tmp/pw/node_modules/playwright-core "" dist screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-webkit-${{ matrix.safari }}
+          path: screenshots

@@ -234,6 +234,23 @@ If you want to test PWA/production then do
 
 Also note that if you host this on a static server, it should support SPA routing and you should serve this app from the root. This is needed to handle dealing with the single path parameter as a URL.
 
+## Browser support
+
+Savr is meant to work on whatever device you read on, so the minimum browser is a deliberate choice, not whatever the libraries happen to require.
+
+| | Versions | Devices this covers |
+|---|---|---|
+| **Supported** | Safari / iOS 16.4+, Chrome / Edge 111+, Firefox 114+ | every iPhone that can run iOS 16 (iPhone 8 and newer), and any up-to-date desktop or Android browser |
+| **Best effort** | Safari / iOS 15.4 – 16.3 | iPhone 6s, 7 and SE (1st gen), which stop at iOS 15 |
+
+- **Supported** is the target: the code and its libraries should only use browser features these versions have.
+- **Best effort** means the code is still compiled to run there (`build.target` in `vite.config.ts`), and saving articles works (`src/utils/net/timeoutSignal.ts` stands in for a fetch timeout these versions lack). Some styling can be off, because the UI library uses newer CSS such as `color-mix()`.
+- Anything older than iOS 15.4 is not expected to work.
+
+CI checks this on every pull request: the **Old browsers** workflow (`.github/workflows/old-browsers.yml`) loads the built app in WebKit 16.4 and 15.4 (the engines of those Safari versions) and walks the main screens.
+
+Before raising these numbers (a library upgrade that needs newer browsers, or changing `build.target`), check the analytics for how many people are on the versions being dropped.
+
 ## E2E testing
 
 Playwright e2e tests can be run through the repo scripts:
