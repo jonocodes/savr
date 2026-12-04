@@ -76,6 +76,10 @@ export default defineConfig(() => {
 
   return {
     build: {
+      // Oldest browsers the code is compiled for. Pinned on purpose (rather
+      // than Vite's moving default) so an upgrade can't quietly drop devices.
+      // See "Browser support" in the README before changing it.
+      target: ["chrome111", "edge111", "firefox114", "safari15.4"],
       outDir: "dist",
       rolldownOptions: {
         input: {

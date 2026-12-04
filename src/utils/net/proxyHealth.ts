@@ -27,6 +27,8 @@
  * Pure: fetch, clock and storage are injected so this runs in bare Node.
  */
 
+import { timeoutSignal } from "./timeoutSignal";
+
 export type ProbeOutcome = { ok: true; status?: number } | { ok: false; error: string };
 
 export interface ProbeEvidence {
@@ -75,7 +77,7 @@ async function attemptProbe(
     const response = await deps.fetch(url, {
       ...init,
       cache: "no-store",
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 5000),
+      signal: timeoutSignal(deps.timeoutMs ?? 5000),
     });
     // An opaque no-cors response always reports status 0; leave it out.
     return init.mode === "no-cors" ? { ok: true } : { ok: true, status: response.status };
