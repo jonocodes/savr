@@ -26,6 +26,7 @@
     "noContentToSummarize": "No hay contenido del artículo para resumir",
     "setApiKey": "Configura tu clave API en Preferencias",
     "setServerUrl": "Configura la URL del servidor en Preferencias",
+    "setModel": "Elige un modelo en Preferencias",
     "summaryGenerated": "Resumen generado",
     "summaryRegenerated": "Resumen regenerado",
     "failedToGenerateSummary": "No se pudo generar el resumen: {{detail}}",
