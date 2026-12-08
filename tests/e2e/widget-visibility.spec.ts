@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import { getTestHost } from "./utils/remotestorage-helper";
 
 test.describe("RemoteStorage Widget Visibility", () => {
@@ -38,7 +38,7 @@ test.describe("RemoteStorage Widget Visibility", () => {
     await page.waitForLoadState("networkidle");
 
     // Add a test article to the database so we can navigate to it
-    await page.waitForFunction(() => !!(window as any).savrDb, { timeout: 10000 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await waitForInPage(page, () => !!(window as any).savrDb, { timeout: 10000 }); // eslint-disable-line @typescript-eslint/no-explicit-any
     await page.evaluate(async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const db = (window as any).savrDb;
@@ -95,7 +95,7 @@ test.describe("RemoteStorage Widget Visibility", () => {
     // First add a test article
     await page.goto("/");
     await page.waitForLoadState("networkidle");
-    await page.waitForFunction(() => !!(window as any).savrDb, { timeout: 10000 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await waitForInPage(page, () => !!(window as any).savrDb, { timeout: 10000 }); // eslint-disable-line @typescript-eslint/no-explicit-any
 
     await page.evaluate(async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

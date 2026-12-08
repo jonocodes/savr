@@ -192,9 +192,11 @@ Generation**; use the id shown on the model page (they look like
 ## Notes & caveats
 
 - **Free tier limits.** Workers AI gives a daily neuron allowance; large models
-  (70B, MoE) and long articles burn it faster. Note that Savr hard-cuts article
-  text at ~12k characters (~2,000 words) *before* sending — it does not chunk —
-  so anything longer is summarised from its first part only.
+  (70B, MoE) and long articles burn it faster. Savr summarises text over ~12k
+  characters (~2,000 words) in chunks: one request per ~9k-character chunk plus
+  one to combine them, up to 9 requests (~70k characters) per summary. The
+  per-model `neurons_per_summary` / `summaries_per_day` estimates assume a
+  single request, so long articles cost a multiple of them.
 - **Non-streaming only.** Savr requests a single JSON response, so streaming is
   not implemented. Requesting `stream: true` still gets a normal JSON reply.
 - **The key is not a secret from its own user.** A key from `AI_API_KEYS` is

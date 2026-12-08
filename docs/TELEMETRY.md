@@ -19,7 +19,7 @@ This is everything Savr ever sends:
 | `capture-url` | An article is saved from a URL (page downloaded through the CORS proxy, or directly) |
 | `capture-url-extension` | An article is saved from a URL typed into Savr, with the page downloaded by the browser extension instead of a proxy |
 | `capture-bookmarklet` | An article is saved via the bookmarklet |
-| `capture-bookmarklet-extracted` | An article is saved via a site-specific bookmarklet that extracted the content itself (e.g. the YouTube transcript bookmarklet). Recorded as `capture-raw` before 2026-10-15 |
+| `capture-bookmarklet-extracted` | An article is saved via a site-specific bookmarklet that extracted the content itself (e.g. the Savr bookmarklet saving a YouTube transcript). Recorded as `capture-raw` before 2026-10-15 |
 | `capture-extension` | An article is saved via the browser extension (page scraped in the browser) |
 | `capture-extension-extracted` | An article is saved via the browser extension's site-specific extractor (e.g. a YouTube transcript) |
 | `capture-paste` | An article is saved by pasting text, HTML, or Markdown |
@@ -81,7 +81,7 @@ It is on by default but you can turn it off any time under **Preferences → Pri
 Telemetry is **off by default** for self-hosted builds. It only activates when a GoatCounter endpoint is provided at build time:
 
 - `VITE_GOATCOUNTER_URL` — your GoatCounter "count" endpoint, e.g. `https://yourcode.goatcounter.com/count`. Leave unset to disable telemetry entirely (the Privacy preference is then hidden).
-- `VITE_GOATCOUNTER_SCRIPT` — optional; overrides the tracker script URL (defaults to `https://gc.zgo.at/count.js`).
+- `VITE_GOATCOUNTER_SCRIPT` — optional; overrides the tracker script URL (defaults to `https://gc.zgo.at/count.js`). Set either at build time: the app's Content-Security-Policy allows scripts only from Savr's own origin plus this script's origin, and only when `VITE_GOATCOUNTER_URL` is set.
 
 ## Excluding your own visits (for maintainers)
 

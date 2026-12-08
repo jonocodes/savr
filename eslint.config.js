@@ -29,6 +29,26 @@ export default tseslint.config(
     },
   },
   {
+    // Every spec runs under the app's Content-Security-Policy (#149): take
+    // `test` from the fixtures that fail on violations, and poll with
+    // waitForInPage, since the policy refuses waitForFunction's in-page eval.
+    files: ['tests/e2e/**/*.ts'],
+    ignores: ['tests/e2e/fixtures.ts', 'tests/e2e/extension-save.spec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: '@playwright/test',
+          importNames: ['test'],
+          message: 'Import test from tests/e2e/fixtures.ts (it fails tests on CSP violations).',
+        }],
+      }],
+      'no-restricted-properties': ['error', {
+        property: 'waitForFunction',
+        message: "Use waitForInPage from tests/e2e/fixtures.ts: Savr's CSP blocks waitForFunction's eval.",
+      }],
+    },
+  },
+  {
     // The Cloudflare workers are deployed as-is (no build step) and run on
     // the Workers runtime, so they need the platform globals declared.
     files: ['infra/cors-worker/**/*.{js,mjs}', 'infra/cors-stats/**/*.{js,mjs}'],

@@ -10,6 +10,7 @@
     "enterContentFirst": "Introduce contenido primero",
     "apiKeyRequired": "Configura tu clave API en Preferencias",
     "serverUrlRequired": "Configura la URL del servidor en Preferencias",
+    "modelRequired": "Elige un modelo en Preferencias",
     "contentTooShort": "El contenido es demasiado corto para resumir",
     "summaryFailed": "No se pudo generar el resumen: {{error}}",
     "unknownError": "Error desconocido",

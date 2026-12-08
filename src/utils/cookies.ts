@@ -52,10 +52,6 @@ export const setSyncEnabledCookie = (enabled: boolean): void => {
 };
 export const SUMMARY_PROMPT_COOKIE_NAME = "savr-summary-prompt";
 export const SUMMARIZATION_ENABLED_COOKIE_NAME = "savr-summarization-enabled";
-export const SUMMARY_PROVIDER_COOKIE_NAME = "savr-summary-provider";
-export const SUMMARY_MODEL_COOKIE_NAME = "savr-summary-model";
-export const SUMMARY_CUSTOM_BASE_URL_COOKIE_NAME = "savr-summary-custom-base-url";
-export const SUMMARY_API_KEYS_COOKIE_NAME = "savr-summary-api-keys";
 export const SUMMARY_SETTINGS_COOKIE_NAME = "savr-summary-settings";
 
 // After external save action constants
@@ -372,135 +368,8 @@ export const setSummarizationEnabledInCookie = (enabled: boolean): void => {
   document.cookie = `${SUMMARIZATION_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
 };
 
-// Get summary provider from cookie (defaults to "groq")
-export const getSummaryProviderFromCookie = (): string => {
-  if (typeof document === "undefined") return "groq";
-
-  const cookies = document.cookie.split(";");
-  const providerCookie = cookies.find((cookie) =>
-    cookie.trim().startsWith(`${SUMMARY_PROVIDER_COOKIE_NAME}=`)
-  );
-
-  if (providerCookie) {
-    const value = providerCookie.split("=")[1]?.trim();
-    return value || "groq";
-  }
-
-  return "groq";
-};
-
-// Set summary provider in cookie
-export const setSummaryProviderInCookie = (provider: string): void => {
-  if (typeof document === "undefined") return;
-
-  const expires = new Date();
-  expires.setFullYear(expires.getFullYear() + 1);
-
-  document.cookie = `${SUMMARY_PROVIDER_COOKIE_NAME}=${provider}; expires=${expires.toUTCString()}; path=/`;
-};
-
-// Summary model is remembered per provider (a model id only means something
-// to the provider that listed it), stored alongside the API keys.
-const SUMMARY_MODELS_STORAGE_KEY = "savr-summary-models";
-
-const getModelsFromStorage = (): Record<string, string> => {
-  if (typeof localStorage === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(SUMMARY_MODELS_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-};
-
-// Before per-provider storage there was one model cookie, implicitly for
-// whichever provider was selected at the time.
-const getLegacyModelCookie = (): string => {
-  if (typeof document === "undefined") return "";
-  const modelCookie = document.cookie
-    .split(";")
-    .find((cookie) => cookie.trim().startsWith(`${SUMMARY_MODEL_COOKIE_NAME}=`));
-  return modelCookie?.split("=")[1]?.trim() ?? "";
-};
-
-// Get the saved model for a provider ("" if none has been chosen yet)
-export const getSummaryModelForProvider = (provider: string): string => {
-  const saved = getModelsFromStorage()[provider];
-  if (saved) return saved;
-  return provider === getSummaryProviderFromCookie() ? getLegacyModelCookie() : "";
-};
-
-// Save the model for a provider
-export const setSummaryModelForProvider = (provider: string, model: string): void => {
-  if (typeof localStorage === "undefined") return;
-  const models = getModelsFromStorage();
-  if (model) {
-    models[provider] = model;
-  } else {
-    delete models[provider];
-  }
-  localStorage.setItem(SUMMARY_MODELS_STORAGE_KEY, JSON.stringify(models));
-};
-
-// Get custom/local base URL from cookie (used only by the "custom" provider)
-export const getSummaryCustomBaseUrlFromCookie = (): string => {
-  if (typeof document === "undefined") return "";
-
-  const cookies = document.cookie.split(";");
-  const urlCookie = cookies.find((cookie) =>
-    cookie.trim().startsWith(`${SUMMARY_CUSTOM_BASE_URL_COOKIE_NAME}=`)
-  );
-
-  if (urlCookie) {
-    const value = urlCookie.split("=")[1]?.trim();
-    return value ? decodeURIComponent(value) : "";
-  }
-
-  return "";
-};
-
-// Set custom/local base URL in cookie
-export const setSummaryCustomBaseUrlInCookie = (url: string): void => {
-  if (typeof document === "undefined") return;
-
-  const expires = new Date();
-  expires.setFullYear(expires.getFullYear() + 1);
-
-  document.cookie = `${SUMMARY_CUSTOM_BASE_URL_COOKIE_NAME}=${encodeURIComponent(url)}; expires=${expires.toUTCString()}; path=/`;
-};
-
-const SUMMARY_API_KEYS_STORAGE_KEY = SUMMARY_API_KEYS_COOKIE_NAME;
-
-const getApiKeysFromStorage = (): Record<string, string> => {
-  if (typeof localStorage === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(SUMMARY_API_KEYS_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-};
-
-const setApiKeysInStorage = (keys: Record<string, string>): void => {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem(SUMMARY_API_KEYS_STORAGE_KEY, JSON.stringify(keys));
-};
-
-// Get single API key for a provider
-export const getApiKeyForProvider = (provider: string): string | null => {
-  return getApiKeysFromStorage()[provider] || null;
-};
-
-// Set single API key for a provider
-export const setApiKeyForProvider = (provider: string, key: string | null): void => {
-  const keys = getApiKeysFromStorage();
-  if (key) {
-    keys[provider] = key;
-  } else {
-    delete keys[provider];
-  }
-  setApiKeysInStorage(keys);
-};
+// The summarization endpoint, key and model live in ~/utils/ai/connection
+// (localStorage, keyed by URL); it also migrates the old provider cookies.
 
 // Summary settings type
 export interface SummarySettingsCookie {
