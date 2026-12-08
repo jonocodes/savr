@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -8,6 +8,7 @@ import {
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -47,9 +48,10 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       await page1.waitForLoadState("networkidle");
       console.log("✅ Browser 1: App loaded");
 
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
       console.log("🔗 Browser 1: Connecting to RemoteStorage...");
-      await connectToRemoteStorage(page1, getWorkerStorageAddress(test.info().workerIndex), token);
+      await connectToRemoteStorage(page1, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page1);
       console.log("✅ Browser 1: RemoteStorage connected and synced");
 
@@ -60,7 +62,7 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       console.log("✅ Browser 2: App loaded");
 
       console.log("🔗 Browser 2: Connecting to RemoteStorage...");
-      await connectToRemoteStorage(page2, getWorkerStorageAddress(test.info().workerIndex), token);
+      await connectToRemoteStorage(page2, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page2);
       console.log("✅ Browser 2: RemoteStorage connected and synced");
 
@@ -155,15 +157,15 @@ test.describe("Multi-Browser RemoteStorage Sync", () => {
       await triggerRemoteStorageSync(page2);
 
       // Poll Dexie until the article is gone — faster and more reliable than a fixed wait
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (slug: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
           if (!db) return false;
           try { return (await db.articles.get(slug)) === undefined; } catch { return false; }
         },
-        "death-by-a-thousand-cuts",
-        { timeout: 20000 },
+        { arg: "death-by-a-thousand-cuts", timeout: 20000 },
       );
       await expect(articleTitle2).not.toBeVisible({ timeout: 5000 });
       console.log("✅ Browser 2: Article disappeared after deletion sync!");

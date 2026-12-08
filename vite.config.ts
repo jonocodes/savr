@@ -1,50 +1,91 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { defineConfig, minify } from "vite";
+import { defineConfig, loadEnv, minify } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { resolveBuildTimestamp } from "./lib/src/buildInfo";
+import { buildContentSecurityPolicy, injectCspMeta } from "./lib/src/csp";
 
-// The browser extension owns the YouTube extraction (it serializes the same
-// function into the watch tab), and the prefs page imports that module with
-// ?bookmarklet so the minify-bookmarklet plugin can assemble the bookmarklet
-// around it. One source, two transports. Import it as:
+// The Preferences bookmarklet is assembled here, at build time. The browser
+// extension owns the YouTube extraction (it serializes the same function into
+// the watch tab), and the prefs page imports that module with ?bookmarklet so
+// the minify-bookmarklet plugin can wrap it into the one Savr bookmarklet.
+// One source, two transports. Import it as:
 //   browser-extension/youtube-transcript.js?bookmarklet -> `export default "..."`
 const youtubeExtractorFile = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "browser-extension/youtube-transcript.js"
 );
 
-/** The bookmarklet transport around the shared extraction function. */
-function buildTranscriptBookmarklet(extractionSource: string): string {
+/**
+ * The Savr bookmarklet. On a YouTube watch page it first tries the transcript
+ * extractor and delivers raw content (`?rawIngest=1` → `savr-raw`); everywhere
+ * else — and when a video has no transcript, matching the extension — it sends
+ * the page's HTML (`?bookmarklet=<url>` → `savr-html`).
+ *
+ * Either way it sends once Savr announces "savr-ready" (repeated until Savr
+ * takes it), then waits for Savr's answer (#150): only "savr-saved" earns the
+ * "saved" alert when the Savr tab closes; "savr-cancelled" ends quietly.
+ * Bookmarklets installed before #150 posted every 100ms and always said
+ * "saved"; Savr still accepts them.
+ *
+ * `__SAVR_ORIGIN__` is substituted with the app's origin at runtime.
+ */
+function buildSavrBookmarklet(extractionSource: string, youtubeWatchUrl: RegExp): string {
   return `(async () => {
   const SAVR_ORIGIN = "__SAVR_ORIGIN__";
-  const result = await (${extractionSource})();
-  if (!result.ok) {
-    alert(result.reason || "Could not extract the YouTube transcript.");
-    return;
-  }
-  const savrWindow = window.open(SAVR_ORIGIN + "/?rawIngest=1", "_blank");
-  if (!savrWindow) {
-    alert("Could not open the Savr window. Please allow pop-ups for this site.");
-    return;
-  }
-  let sent = false;
-  const onMessage = (event) => {
-    if (event.source !== savrWindow) return;
-    if (!event.data || event.data.action !== "savr-ready" || sent) return;
-    sent = true;
-    window.removeEventListener("message", onMessage);
-    savrWindow.postMessage({
-      action: "savr-raw",
-      content: result.content,
-      contentType: result.contentType,
-      title: result.title,
-      author: result.author,
-      url: result.url,
-    }, SAVR_ORIGIN);
+  const deliver = (query, message) => {
+    const savrWindow = window.open(SAVR_ORIGIN + "/?" + query, "_blank");
+    if (!savrWindow) {
+      alert("Could not open the Savr window. Please allow pop-ups for this site.");
+      return;
+    }
+    let outcome = null;
+    const onMessage = (event) => {
+      if (event.source !== savrWindow || event.origin !== SAVR_ORIGIN) return;
+      const action = event.data && event.data.action;
+      if (action === "savr-ready" && !outcome) {
+        savrWindow.postMessage(message(), SAVR_ORIGIN);
+      } else if (action === "savr-saved" || action === "savr-cancelled") {
+        outcome = action;
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const watch = setInterval(() => {
+      if (!savrWindow.closed && outcome !== "savr-cancelled") return;
+      clearInterval(watch);
+      window.removeEventListener("message", onMessage);
+      if (outcome === "savr-saved") alert("Article saved successfully!");
+    }, 250);
   };
-  window.addEventListener("message", onMessage);
+
+  if (${youtubeWatchUrl.toString()}.test(location.href)) {
+    const result = await (${extractionSource})();
+    if (result.ok) {
+      deliver("rawIngest=1", () => ({
+        action: "savr-raw",
+        content: result.content,
+        contentType: result.contentType,
+        title: result.title,
+        author: result.author,
+        url: result.url,
+      }));
+      return;
+    }
+    console.info("[savr] " + (result.reason || "No YouTube transcript found") + " — saving the page instead.");
+  }
+
+  deliver("bookmarklet=" + encodeURIComponent(location.href), () => ({
+    action: "savr-html",
+    url: location.href,
+    html: document.documentElement.outerHTML,
+  }));
 })();`;
 }
+
+const appIndexHtml = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "index.html"
+);
 
 const bookmarkletPlugin = {
   name: "minify-bookmarklet",
@@ -55,15 +96,19 @@ const bookmarkletPlugin = {
     // dev-server restart.
     const moduleUrl = `${pathToFileURL(youtubeExtractorFile).href}?t=${Date.now()}`;
     const extractor = (await import(moduleUrl)) as {
+      YOUTUBE_WATCH_URL: RegExp;
       scrapeYouTubeTranscript: () => Promise<unknown>;
     };
-    const wrapper = buildTranscriptBookmarklet(extractor.scrapeYouTubeTranscript.toString());
-    const result = await minify("youtube-transcript-bookmarklet.js", wrapper);
+    const wrapper = buildSavrBookmarklet(
+      extractor.scrapeYouTubeTranscript.toString(),
+      extractor.YOUTUBE_WATCH_URL,
+    );
+    const result = await minify("savr-bookmarklet.js", wrapper);
     return `export default ${JSON.stringify(result.code)};`;
   },
 };
 
-export default defineConfig(() => {
+export default defineConfig(({ command, mode }) => {
   // Use DEBUG environment variable for feature flags.
   // Debug is opt-in (see src/config/environment.ts) so plain builds get
   // production branding/icons unless VITE_DEBUG=true is set explicitly.
@@ -73,6 +118,17 @@ export default defineConfig(() => {
   })();
   const devTitle = "Savr DEV - Save Articles for Reading";
   const prodTitle = "Savr - Save Articles for Reading";
+  // The build's identity (Savr has no version numbers, #68): shown in
+  // Preferences/Diagnostics and stamped on saved articles. See lib/src/buildInfo.ts.
+  const buildTimestamp = resolveBuildTimestamp(
+    command,
+    process.env.VITE_BUILD_TIMESTAMP,
+    new Date()
+  );
+  // The app's Content-Security-Policy (#149), shaped by the same VITE_* env the
+  // client sees (.env files included), e.g. telemetry adds its tracker origin.
+  // loadEnv already lets process.env override the .env files.
+  const contentSecurityPolicy = buildContentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_"));
 
   return {
     build: {
@@ -117,6 +173,7 @@ export default defineConfig(() => {
     },
     define: {
       __DEV__: true,
+      ...(buildTimestamp ? { __BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp) } : {}),
     },
     plugins: [
       bookmarkletPlugin,
@@ -129,6 +186,15 @@ export default defineConfig(() => {
             }
             next();
           });
+        },
+      },
+      {
+        name: "content-security-policy",
+        transformIndexHtml(html, ctx) {
+          // Only the app's page: Storybook reuses this config for its own
+          // iframe.html, which runs inline scripts.
+          if (path.resolve(ctx.filename) !== appIndexHtml) return html;
+          return injectCspMeta(html, contentSecurityPolicy);
         },
       },
       // Dynamic favicon and title plugin

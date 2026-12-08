@@ -27,6 +27,7 @@
  * Pure: fetch, clock and storage are injected so this runs in bare Node.
  */
 
+import type { TFunction } from "i18next";
 import { timeoutSignal } from "./timeoutSignal";
 
 export type ProbeOutcome = { ok: true; status?: number } | { ok: false; error: string };
@@ -209,8 +210,10 @@ export function createProxyHealthMonitor(options: ProxyHealthMonitorOptions): Pr
 /**
  * The app's translate function (i18next `t`), injected so this module stays
  * free of i18n setup. Keys live under `common.proxyHealth` in src/locales.
+ * Typed as i18next's own `TFunction`: from i18next 27 its overloads no longer
+ * fit a hand-written `(key, options) => string` signature.
  */
-export type Translate = (key: string, options?: { status?: number }) => string;
+export type Translate = TFunction;
 
 /** User-facing copy: what was observed, cause hedged, no reset times. */
 export function proxyProblemMessage(t: Translate, problem: ProxyProblem, status = 429): string {

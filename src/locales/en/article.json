@@ -26,6 +26,7 @@
     "noContentToSummarize": "No article content to summarize",
     "setApiKey": "Please set up your API key in Preferences",
     "setServerUrl": "Please set the server URL in Preferences",
+    "setModel": "Please choose a model in Preferences",
     "summaryGenerated": "Summary generated",
     "summaryRegenerated": "Summary regenerated",
     "failedToGenerateSummary": "Failed to generate summary: {{detail}}",

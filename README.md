@@ -99,9 +99,17 @@ https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Install
 
 When on the main screen you can always click the '+' button and enter a URL.
 
+## Browser extension (recommended)
+
+The [browser extension](browser-extension/) is the recommended way to save from desktop Firefox and Chrome. It adds a toolbar button: click it to save the current page, or right-click it for **Visit Savr** and the extension settings. A setting switches a click back to opening that menu, which is always what happens on Firefox for Android. Unlike a URL save, it scrapes the page you already have open, so it works behind logins, and no CORS proxy is involved for the page itself. The article's images are downloaded by the extension too, so an extension save needs no proxy at all; any image the extension cannot fetch falls back to your configured proxy (or a placeholder). With the extension installed, URLs you type into **Add Article** (and **Refetch**) are downloaded by the extension too, so they work without any CORS proxy; the Add Article dialog says so when no proxy is set. These are anonymous downloads (no cookies), like a proxy's, and anything the extension can't fetch falls back to the proxy. Bookmarklets still use the proxy as before.
+
+Firefox (142+) installs a signed build from the `.xpi` on the newest **[extension release](https://github.com/jonocodes/savr/releases?q=extension&expanded=true)** and keeps it updated; on Android tapping the `.xpi` only downloads it, which you then install from a hidden settings menu (steps in the extension README). Chrome has no store listing yet, so it installs with **Load unpacked**. See [browser-extension/README.md](browser-extension/README.md) for install, settings, how releases are published, and how the delivery flow works — or use the links in **Preferences** (configurable at build time).
+
 ## Bookmarklet
 
-The bookmarklet is the recommended way to save when using a desktop browser. Once you install it, you can click its link when you are on a page you want to save. The bookmarklet and extension links appear in **Preferences** only in a desktop browser — they are hidden in the installed app and on touch-only devices (phones, tablets without a mouse), where neither can be used.
+If you can't or don't want to install the extension, the bookmarklet works in any desktop browser. Drag the **savr save** link from **Preferences** (listed below the extension) to your bookmarks bar, then click it on a page you want to save. It sends Savr the page you already have open, so it works behind logins, but the article's images are downloaded through your **CORS proxy** — without one, images that block cross-origin requests fall back to a placeholder. On a YouTube watch page the same bookmarklet saves the video's transcript instead (falling back to a normal page save when there is none).
+
+Savr then asks "Save *page title* from *site*?"; click **Save** to keep it. The question is there because any page can open Savr the way a bookmarklet does, and without it a page could add itself to your library after a single unrelated click. Saves from the browser extension don't ask. When the Savr tab closes, the page you saved from says "Article saved successfully!", but only if you clicked **Save**; a bookmarklet installed before this change says it either way, so reinstall it from **Preferences** to get the accurate message. The bookmarklet and extension links appear in **Preferences** only in a desktop browser — they are hidden in the installed app and on touch-only devices (phones, tablets without a mouse), where neither can be used.
 
 ### Custom raw-content bookmarklets
 
@@ -119,15 +127,9 @@ savrWindow.postMessage({
 }, savrOrigin);
 ```
 
-Savr only accepts a delivered page (`savr-raw`, or the regular bookmarklet's `savr-html`) whose `url` is an http(s) URL on the same origin as the page that posts it, so a page can save itself but cannot save content under another site's address. Only the browser extension, whose bridge posts from inside Savr's own tab, is exempt. Articles only ever store, link and open http(s) URLs (plus the `file://` names of uploads, which are never opened).
+Savr only accepts a delivered page (`savr-raw`, or the regular bookmarklet's `savr-html`) whose `url` is an http(s) URL on the same origin as the page that posts it, so a page can save itself but cannot save content under another site's address. Even then, Savr shows the page's title and the posting site and saves only after the user clicks **Save**; **Cancel** drops it, and the tab ignores anything else posted to it. Savr then posts the outcome back to the delivering page's window: `{action: "savr-saved"}` once the article is stored, or `{action: "savr-cancelled"}`. A bookmarklet can listen for these, as the Preferences bookmarklet does to stop sending the page and to report the save. Only the browser extension, whose bridge posts from inside Savr's own tab, is exempt from both checks. Articles only ever store, link and open http(s) URLs (plus the `file://` names of uploads, which are never opened).
 
-A working example lives in [`browser-extension/youtube-transcript.js`](browser-extension/youtube-transcript.js) — the YouTube transcript extractor. It is the single source of truth for that extraction: the browser extension serializes the same function into YouTube tabs, and the app's build wraps it into the Savr bookmarklet shown on the Preferences screen (the bookmarklet's `SAVR_ORIGIN` placeholder is substituted with the app's origin at runtime). Edit it there if you need to change the extraction.
-
-## Browser extension (optional)
-
-On desktop Firefox and Chrome, the optional [browser extension](browser-extension/) adds a toolbar button: click it to save the current page, or right-click it for **Visit Savr** and the extension settings. A setting switches a click back to opening that menu, which is always what happens on Firefox for Android. Unlike a URL save, it scrapes the page you already have open, so it works behind logins, and no CORS proxy is involved for the page itself. The article's images are downloaded by the extension too, so an extension save needs no proxy at all; any image the extension cannot fetch falls back to your configured proxy (or a placeholder). With the extension installed, URLs you type into **Add Article** (and **Refetch**) are downloaded by the extension too, so they work without any CORS proxy; the Add Article dialog says so when no proxy is set. These are anonymous downloads (no cookies), like a proxy's, and anything the extension can't fetch falls back to the proxy. Bookmarklets still use the proxy as before.
-
-Firefox (142+) installs a signed build from the `.xpi` on the newest **[extension release](https://github.com/jonocodes/savr/releases?q=extension&expanded=true)** and keeps it updated; on Android tapping the `.xpi` only downloads it, which you then install from a hidden settings menu (steps in the extension README). Chrome has no store listing yet, so it installs with **Load unpacked**. See [browser-extension/README.md](browser-extension/README.md) for install, settings, how releases are published, and how the delivery flow works — or use the links in **Preferences** (configurable at build time).
+A working example lives in [`browser-extension/youtube-transcript.js`](browser-extension/youtube-transcript.js) — the YouTube transcript extractor. It is the single source of truth for that extraction: the browser extension serializes the same function into YouTube tabs, and the app's build wraps it into the Savr bookmarklet shown on the Preferences screen, which runs it on YouTube watch pages (the bookmarklet's `SAVR_ORIGIN` placeholder is substituted with the app's origin at runtime). Edit it there if you need to change the extraction.
 
 ## In browser
 
@@ -176,12 +178,21 @@ Note that you don't need to sync your articles to a cloud service for them to be
 
 Savr can automatically generate summaries of your saved articles using an LLM to create concise summaries when you save new articles. Any provider with an OpenAI-compatible chat-completions endpoint works — including cloud services and local model servers.
 
-**Supported Providers:**
-- **Groq** - Fast, free summarization (Qwen and Llama models)
-- **OpenAI** - GPT models for high-quality summaries
-- **Gemini** - Google's models via their OpenAI-compatible endpoint
-- **Local / Custom** - Point at any OpenAI-compatible server (llama.cpp's `llama-server`, Ollama, LM Studio, vLLM, OpenRouter, ...) by entering its URL and a model name
-- **Cloudflare Workers AI (self-hosted)** - Deploy the included worker in [`infra/cloudflare-ai`](./infra/cloudflare-ai) to use Cloudflare's free Workers AI tier behind an OpenAI-compatible URL, with a server-side model whitelist. Enter the worker's `/v1/chat/completions` URL as a **Local / Custom** provider.
+**Providers:** Savr speaks one protocol: the OpenAI-compatible `POST {base}/chat/completions` (plus `GET {base}/models` for the model list). A provider is therefore just an **endpoint URL**, an **API key** and a **model**. Preferences offers a few presets that only fill in the URL:
+
+| Preset | Endpoint URL | Notes |
+|---|---|---|
+| **Gemini** (default) | `https://generativelanguage.googleapis.com/v1beta/openai` | Free key, no card, at [aistudio.google.com/apikey](https://aistudio.google.com/apikey); free until you add billing to the Google project. Savr suggests Flash-Lite, whose free tier allows the most requests a day. |
+| **OpenRouter** | `https://openrouter.ai/api/v1` | One key for hundreds of models. Models ending in `:free` cost nothing (50 requests a day, or 1,000 once you've bought $10 of credit); Savr picks one if you haven't chosen a model. |
+| **OpenAI** | `https://api.openai.com/v1` | Paid per request. |
+| **Local server** | `http://localhost:8080/v1` | llama.cpp's `llama-server` default; edit for Ollama (`http://localhost:11434/v1`), LM Studio, vLLM, etc. Key optional. |
+| **Other…** | (you type it) | Anything else OpenAI-compatible: Groq (`https://api.groq.com/openai/v1`), the self-hosted [Cloudflare Workers AI worker](./infra/cloudflare-ai), a proxy… |
+
+The URL field accepts either the base URL or a full `…/chat/completions` URL (it's trimmed to the base). Typing a preset's own URL selects that preset; a URL on localhost, a private network address or a tailnet (`*.ts.net`) shows as **Local server**. Keys and the chosen model are stored **per URL** in your browser, so switching presets brings each one back. When a typed URL is corrected on the same host the key carries over; a key is never carried to a different host.
+
+Settings saved before presets existed (a Groq/OpenAI/Gemini/Custom provider choice) are migrated on first load, keys included: a Groq setup becomes **Other…** with the Groq URL, so it keeps working.
+
+**Cloudflare Workers AI (self-hosted):** deploy the included worker in [`infra/cloudflare-ai`](./infra/cloudflare-ai) to use Cloudflare's free Workers AI tier behind an OpenAI-compatible URL, with a server-side model whitelist, then enter its URL under **Other…**.
 
 **Customization Options:**
 - **Detail Level** - From brief overviews to comprehensive summaries
@@ -190,9 +201,13 @@ Savr can automatically generate summaries of your saved articles using an LLM to
 - **Focus** - General summary, key facts, action items, main themes, or arguments
 - **Custom Prompt** - Advanced users can define their own summarization prompt
 
-To enable summarization, go to Preferences and toggle on "Enable summarization". For cloud providers you'll need to provide an API key from your chosen provider (Groq offers free API keys). For the **Local / Custom** provider, enter the server's chat-completions URL (e.g. `http://localhost:8080/v1/chat/completions`) and the model name; an API key is usually optional.
+**Long articles:** text up to ~12,000 characters (~2,000 words) is summarized in one request. Longer text — longform articles, hour-long transcripts — is split on paragraph/sentence boundaries into ~9,000-character chunks (with a little overlap), each chunk is summarized, and the part summaries are combined into one final summary in a last request. Your detail/tone/format settings shape that final summary, and the focus setting also guides each part; a custom prompt is applied in the combine step, with `{text}` being the part summaries. While this runs, the progress line shows which step it's on (e.g. "step 2 of 4"). Usage is capped at 8 chunks (~70,000 characters, so at most 9 requests per summary); beyond that only the beginning is summarized. Savr then always tells you: a warning above the summary says what percentage of the article it covers (recorded as `summaryMeta.coverage`, so it persists and shows whenever the summary is viewed), the snackbar after generating says so, and so does the ingestion log for summaries made while saving. The same warning appears if the model hit its output length limit on any request (`finish_reason: "length"`), since the summary may then stop mid-way or be missing content (recorded as `summaryMeta.cutOff`).
 
-To choose a model, either type its id directly or pick from the provider's current model list, fetched live from its `/v1/models` endpoint. The list loads automatically once credentials are set (when the API key or server URL changes, when Preferences opens with a saved key, and when **Test** is pressed); the **refresh** button beside the model field re-fetches it on demand. If no model is chosen yet, or the saved one is no longer listed, Savr picks one: the first of a short per-provider list of good summarization models that the provider actually lists, otherwise the model with the most summaries/day, otherwise the first chat model. The choice is remembered per provider, like API keys. Model lists themselves are never hardcoded, so they never go stale.
+To enable summarization, go to Preferences and toggle on "Enable summarization", pick a preset (or type a URL), and add a key if the provider needs one. A status line under the key shows whether the endpoint answered ("Connected · N models"). Summaries made while saving an article run whenever the connection is complete: a URL, a key where the preset needs one, and a model.
+
+To choose a model, either type its id directly or pick from the endpoint's current model list, fetched live from `GET {base}/models`. The list loads automatically once the connection is set (when the key or URL changes, when Preferences opens with a saved key, and when **Test** is pressed); the **refresh** button beside the model field re-fetches it on demand. If no model is chosen yet, or the saved one is no longer listed, Savr picks one: the first of the preset's suggested models that the endpoint actually lists, otherwise a model matching the preset's pattern (OpenRouter's `:free`), otherwise the model with the most summaries/day, otherwise the first chat model. Model lists themselves are never hardcoded, so they never go stale.
+
+**Keeping presets working:** `just check-presets` checks every preset that has a key in the environment (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`): the model list loads, a suggested model is still listed, and a one-line chat request is answered. A [weekly GitHub Actions run](.github/workflows/check-presets.yml) does the same with the maintainer's own keys as repository secrets (`PRESET_CHECK_GEMINI_API_KEY`, `PRESET_CHECK_OPENROUTER_API_KEY`, `PRESET_CHECK_OPENAI_API_KEY`) and opens an issue when a preset fails; with none set it is skipped. These keys are only for this check; users' own keys stay in their browsers.
 
 > **Note:** summaries are requested directly from your browser, so the provider must send permissive CORS headers. The major cloud providers and llama.cpp's `llama-server` do this by default. Ollama needs `OLLAMA_ORIGINS=*` (or your app's origin) set in its environment to allow browser requests.
 
@@ -216,7 +231,9 @@ OK, I lied. You do need to use a CORS proxy server to help fetch new articles, b
 
 # Current state of the project
 
-Basic features have been implemented, but I would consider this in a beta stage. While in the 0.x version number range, features will be stabilizing, along with the API contract and database schema.
+Basic features have been implemented, but I would consider this in a beta stage. Features will be stabilizing, along with the API contract and database schema.
+
+The app has no version numbers: it deploys continuously from `main`, and a build is identified by its UTC build time, shown as **Deployed** in Preferences and recorded on every article it saves (`ingestPlatform: "typescript/web (2026-11-13T04:12:09Z)"`). [CHANGELOG.md](CHANGELOG.md) is dated to match. The browser extension is versioned separately, because extension stores require it.
 
 # Development
 
@@ -272,6 +289,32 @@ All content is stored locally on your device. Savr has no server side storage. T
 
 This also make it such that there is no login or account creation to use Savr. If you decide to synchronize your data across devices you will need to bring a cloud service. But that authentication is brokered through your browser and does not go through Savr's servers. In the browser your are authenticating directly to the cloud provider only.
 
+## Content-Security-Policy
+
+Savr keeps your storage token, LLM API keys and proxy token in the browser's localStorage, where any script running on Savr's page could read them. So the app ships an enforced Content-Security-Policy that lets only Savr's own scripts run: no inline `<script>`, no inline event handlers, no `javascript:` URLs, no `eval`, and no scripts from other sites (except the telemetry tracker on builds where telemetry is configured).
+
+The policy is a `<meta http-equiv="Content-Security-Policy">` tag that `vite build` writes into `index.html` (source: [`lib/src/csp.ts`](lib/src/csp.ts)), so **a self-hosted build gets it on any static server with no server configuration**. What it allows, and why:
+
+| Directive | Allows | Why |
+| --- | --- | --- |
+| `default-src` | `'self'` | Anything not listed below |
+| `script-src` | `'self'` (+ the GoatCounter script origin when `VITE_GOATCOUNTER_URL` is set) | The point of the policy |
+| `connect-src` | `'self' https: http: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers |
+| `img-src`, `media-src` | `'self' data: blob: https: http:` | Saved images are `data:` URLs; image and PDF articles are `blob:` URLs |
+| `style-src` | `'self' 'unsafe-inline' https:` | MUI injects `<style>` elements at runtime; Google Fonts and an article's own stylesheets |
+| `font-src` | `'self' data: https:` | Google Fonts and an article's own fonts |
+| `frame-src` | `blob: https:` | PDFs open in the browser's viewer; video embeds are whatever the article sanitiser keeps. A frame from another site can't read Savr's storage |
+| `worker-src` | `'self'` | The PWA service worker |
+| `object-src` | `'none'` | |
+| `form-action` | `'self'` | |
+| `base-uri` | not set | Pages parsed while saving inherit the policy, and Savr gives each a `<base>` of the article's URL so relative links and images resolve. `script-src` already stops a foreign `<base>` from loading scripts |
+
+Only `script-src` is strict; everything else is deliberately open, because none of it can run script in Savr's origin and allowlists would only break future features. So the policy doesn't stop data leaving (it can't: `connect-src` must reach your own endpoints); it stops injected script from running in the first place. It also doesn't cover a compromised npm dependency, which is bundled into Savr's own scripts. Bookmarklets are unaffected: they run in the page you're saving, not in Savr.
+
+Things that need a change to `lib/src/csp.ts`: any third-party or inline script (including tooling that injects one, such as `@vitejs/plugin-react`'s Fast Refresh preamble), `eval`, WebAssembly (`'wasm-unsafe-eval'`) and workers from `blob:` URLs.
+
+If you change Savr and something is blocked, the browser console says which directive refused it, and the e2e suite fails on any violation (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). The reasoning is recorded in [ADR 0007](docs/adr/0007-enforced-csp-as-meta-tag.md).
+
 # Privacy & telemetry
 
 The hosted app at `savr.link` collects a small amount of **anonymous** usage data — just enough to gauge how many people use Savr and roughly where they are. It only ever records **that** something happened (for example, that an article was saved), never **what** — your article URLs, titles, and content are never sent, and there is no account or identity involved. It's on by default, turned off with one switch in **Preferences → Privacy**, and off entirely for self-hosted builds.
@@ -296,7 +339,7 @@ Because Savr is a [static web app with no backend](#why-not-use-an-existing-open
 
 - **No account.** Your articles are saved straight to your device. Syncing across devices is optional, and if you want it you use [your own Dropbox or Google Drive](#synchronization) — there's still no Savr account to manage.
 - **No install required.** It works in any browser. If you want an app-like experience you can optionally ["install" it as a PWA](#what-is-a-pwa), but you never have to.
-- **No extension required.** Save from any browser with the [bookmarklet](#what-is-a-bookmarklet) or by [prepending the Savr URL](#in-browser) — no store-specific extension needed. (An optional [browser extension](#browser-extension-optional) for Firefox and Chrome exists if you prefer a toolbar button.)
+- **No extension required.** Save from any browser with the [bookmarklet](#what-is-a-bookmarklet) or by [prepending the Savr URL](#in-browser) — no store-specific extension needed. (An optional [browser extension](#browser-extension-recommended) for Firefox and Chrome exists if you prefer a toolbar button.)
 - **Nothing to maintain.** With no server, there's nothing for you (or a company) to keep online, patch, or pay for.
 
 ## What makes Savr an app for power users?
@@ -347,7 +390,7 @@ When you save an article, Savr needs to fetch the content from the original webs
 **How does Savr solve this?**  
 Savr uses a CORS proxy server that acts as a middleman. Instead of your browser directly requesting content from the original website, it requests it through the proxy server, which then fetches the content and sends it back to Savr.
 
-If you have the [browser extension](#browser-extension-optional) installed, Savr asks it first: the extension isn't bound by CORS, so it downloads pages and images itself and the proxy is only a fallback. With the extension you can leave the proxy unset entirely.
+If you have the [browser extension](#browser-extension-recommended) installed, Savr asks it first: the extension isn't bound by CORS, so it downloads pages and images itself and the proxy is only a fallback. With the extension you can leave the proxy unset entirely.
 
 Savr is also polite about how it uses the proxy: identical requests in flight are de-duplicated, a URL that keeps failing is backed off (a 404 is not retried automatically), and if the proxy itself is rate-limited Savr pauses requests for a cooldown instead of hammering it. If an image can't be downloaded when you save an article, it is replaced with a local placeholder, so reading the saved article never contacts the original site again.
 
