@@ -425,6 +425,7 @@ export default function ArticleListScreen() {
   );
   // A delivery from another site waits here until the user answers the save
   // prompt. A tab offers at most one: once asked, further messages are ignored.
+  const [url, setUrl] = useState<string>("");
   const [askedDelivery, setAskedDelivery] = useState<AskedDelivery | null>(null);
   const deliveryOffered = useRef(false);
   // Bumped on "Save" so the delivery effects re-run and drain the queued payload.
@@ -504,7 +505,6 @@ export default function ArticleListScreen() {
   const [query, setQuery] = useState<string>("");
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const searchFieldRef = useRef<HTMLInputElement>(null);
-  const [url, setUrl] = useState<string>("");
   const [ingestPercent, setIngestPercent] = useState<number>(0);
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
 
