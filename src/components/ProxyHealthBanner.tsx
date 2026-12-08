@@ -49,7 +49,13 @@ export default function ProxyHealthBanner() {
         </Typography>
       )}
       {requestsToday > 0 && (
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
+        <Typography
+          variant="caption"
+          component="div"
+          sx={{
+            color: "text.secondary",
+            mt: 0.5,
+          }}>
           {t("common.proxyHealth.bannerRequestsToday", { count: requestsToday })}
         </Typography>
       )}

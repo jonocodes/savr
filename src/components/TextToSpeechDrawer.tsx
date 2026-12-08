@@ -80,11 +80,13 @@ export default function TextToSpeechDrawer({
         anchor="bottom"
         open={open}
         onClose={onClose}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "50vh",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "50vh",
+            },
           },
         }}
       >
@@ -110,11 +112,13 @@ export default function TextToSpeechDrawer({
       anchor="bottom"
       open={open}
       onClose={onClose}
-      PaperProps={{
-        sx: {
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          maxHeight: "50vh",
+      slotProps={{
+        paper: {
+          sx: {
+            borderTopLeftRadius: 16,
+            borderTopRightRadius: 16,
+            maxHeight: "50vh",
+          },
         },
       }}
     >
@@ -175,10 +179,10 @@ export default function TextToSpeechDrawer({
           {totalTime > 0 && (
             <Box>
               <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1 }}>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   {formatTime(currentTime)}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   {formatTime(totalTime)}
                 </Typography>
               </Box>
@@ -210,7 +214,7 @@ export default function TextToSpeechDrawer({
           <Box>
             <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
               <SpeedIcon sx={{ mr: 1, color: "text.secondary" }} />
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("tts.speed", { rate })}
               </Typography>
             </Box>
@@ -247,9 +251,10 @@ export default function TextToSpeechDrawer({
           {isPlaying && (
             <Typography
               variant="body2"
-              color="text.secondary"
-              sx={{ textAlign: "center" }}
-            >
+              sx={{
+                color: "text.secondary",
+                textAlign: "center",
+              }}>
               {isPaused ? t("tts.paused") : t("tts.reading")}
             </Typography>
           )}
