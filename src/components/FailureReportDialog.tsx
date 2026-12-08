@@ -63,11 +63,11 @@ export default function FailureReportDialog({ payload, onClose }: FailureReportD
         </Typography>
         <Accordion disableGutters>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-            <Typography variant="body2">{t("failure.whatGetsShared")}</Typography>
+            <Typography variant="body2" component="span">{t("failure.whatGetsShared")}</Typography>
           </AccordionSummary>
           <AccordionDetails>
             <Stack spacing={1.5}>
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("failure.reportsPublic")}
               </Typography>
               <TextField
@@ -81,8 +81,10 @@ export default function FailureReportDialog({ payload, onClose }: FailureReportD
                 helperText={
                   parsed === null ? t("failure.invalidPayload") : undefined
                 }
-                inputProps={{ "data-testid": "failure-report-payload", spellCheck: false }}
                 sx={{ "& textarea": { fontFamily: "monospace", fontSize: 12 } }}
+                slotProps={{
+                  htmlInput: { "data-testid": "failure-report-payload", spellCheck: false },
+                }}
               />
             </Stack>
           </AccordionDetails>
@@ -106,7 +108,13 @@ export default function FailureReportDialog({ payload, onClose }: FailureReportD
             {t("failure.fileOnGitHub")}
           </Button>
         </Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+        <Typography
+          variant="caption"
+          sx={{
+            color: "text.secondary",
+            display: "block",
+            mt: 1,
+          }}>
           {t("failure.filingNote")}
         </Typography>
       </DialogActions>
