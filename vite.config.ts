@@ -1,8 +1,6 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { transform as esbuildTransform } from "esbuild";
-import { defineConfig, loadEnv } from "vite";
-import tsConfigPaths from "vite-tsconfig-paths";
+import { defineConfig, loadEnv, minify } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { resolveBuildTimestamp } from "./lib/src/buildInfo";
 import { buildContentSecurityPolicy, injectCspMeta } from "./lib/src/csp";
@@ -105,7 +103,7 @@ const bookmarkletPlugin = {
       extractor.scrapeYouTubeTranscript.toString(),
       extractor.YOUTUBE_WATCH_URL,
     );
-    const result = await esbuildTransform(wrapper, { minify: true });
+    const result = await minify("savr-bookmarklet.js", wrapper);
     return `export default ${JSON.stringify(result.code)};`;
   },
 };
@@ -135,7 +133,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     build: {
       outDir: "dist",
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           main: "index.html",
         },
@@ -153,6 +151,10 @@ export default defineConfig(({ command, mode }) => {
           entryFileNames: "js/[name]-[hash].js",
         },
       },
+    },
+    resolve: {
+      // Resolves the "~/*" alias from tsconfig.json paths.
+      tsconfigPaths: true,
     },
     base: "/", // its a bummer I have to use a non-relative base path, but I need to do this to support the url path param in production
     server: {
@@ -206,9 +208,6 @@ export default defineConfig(({ command, mode }) => {
             .replace(/<title>.*?<\/title>/, `<title>${isDebug ? devTitle : prodTitle}</title>`);
         },
       },
-      tsConfigPaths({
-        projects: ["./tsconfig.json"],
-      }),
       VitePWA({
         registerType: "autoUpdate",
         includeAssets: isDebug

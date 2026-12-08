@@ -32,7 +32,9 @@ test("a build stamps its own UTC time, to the second", () => {
   const bundle = buildBundle({});
 
   assert.ok(!bundle.includes("__BUILD_TIMESTAMP__"), "define left the constant unreplaced");
-  const stamps = [...bundle.matchAll(/"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)"/g)].map((m) => m[1]);
-  const fresh = stamps.filter((s) => Date.parse(s) >= Math.floor(before / 1000) * 1000);
+  // Any quote style: Vite 8's minifier (Oxc) emits string constants as
+  // template literals, and may inline the same constant more than once.
+  const stamps = [...bundle.matchAll(/["'`](\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)["'`]/g)].map((m) => m[1]);
+  const fresh = [...new Set(stamps.filter((s) => Date.parse(s) >= Math.floor(before / 1000) * 1000))];
   assert.equal(fresh.length, 1, `expected one fresh build timestamp, found ${stamps}`);
 });

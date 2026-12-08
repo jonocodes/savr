@@ -29,7 +29,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: .nvmrc
 
       - name: Check the tag matches the manifest version
         run: node scripts/extension-release.mjs check-tag "$TAG"
