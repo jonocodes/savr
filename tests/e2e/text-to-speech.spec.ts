@@ -1,13 +1,13 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
   deleteArticleFromStorage,
   deleteArticleFromDB,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -16,8 +16,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Text to Speech Feature", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
 
   test.beforeEach(async ({ page }) => {
     // Navigate to app
@@ -38,10 +36,10 @@ test.describe("Text to Speech Feature", () => {
     await page.waitForLoadState("networkidle");
 
     // Connect to RemoteStorage
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
-    await clearAllArticles(page);
 
     // Ingest a test article
     const addButton = page

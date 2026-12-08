@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 
 const article = {
   slug: "share-test-article",
@@ -10,7 +11,7 @@ const article = {
 
 async function seedArticle(page: Page) {
   await page.goto("/");
-  await page.waitForFunction(() => Boolean((window as { savrDb?: unknown }).savrDb));
+  await waitForInPage(page, () => Boolean((window as { savrDb?: unknown }).savrDb));
   await page.evaluate(async (a) => {
     await (
       window as unknown as { savrDb: { articles: { put: (x: unknown) => Promise<unknown> } } }

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 const languageSelect = (page: Page) =>
   page.locator("select").filter({ has: page.locator('option[value="es"]') });
