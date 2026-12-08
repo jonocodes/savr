@@ -35,7 +35,8 @@ test-extension:
 
 # Runs real `vite build`s: the build timestamp is baked in (#68) and index.html carries the CSP (#149)
 test-build:
-    node --test scripts/build-stamp.test.mjs scripts/csp-build.test.mjs
+    # One at a time: Vite 8 refuses to run two builds of a project at once.
+    node --test --test-concurrency=1 scripts/build-stamp.test.mjs scripts/csp-build.test.mjs
 
 # AMO's rules for unlisted (self-hosted) Firefox add-ons
 lint-extension:
