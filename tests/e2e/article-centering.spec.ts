@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 
 test.describe("Article header centering", () => {
   const slug = "test-article-centering";
@@ -8,7 +8,7 @@ test.describe("Article header centering", () => {
     await page.waitForLoadState("networkidle");
 
     // Wait for IndexedDB to be available (requires VITE_DEBUG=true dev server)
-    await page.waitForFunction(() => !!(window as any).savrDb, { timeout: 10000 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await waitForInPage(page, () => !!(window as any).savrDb, { timeout: 10000 }); // eslint-disable-line @typescript-eslint/no-explicit-any
 
     // Seed a minimal article so the route renders ArticleComponent
     await page.evaluate(async (slug) => {

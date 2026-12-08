@@ -9,6 +9,7 @@ import {
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { watchCspViolations } from "./fixtures";
 import { getAppOrigin, getArticleFromDB, getContentServerUrl } from "./utils/remotestorage-helper";
 
 /**
@@ -30,6 +31,7 @@ test.describe("Browser extension save flow", () => {
   let context: BrowserContext;
   let userDataDir: string;
   let background: Worker;
+  let cspViolations: string[] = [];
 
   test.beforeAll(async () => {
     userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "savr-extension-"));
@@ -47,6 +49,14 @@ test.describe("Browser extension save flow", () => {
     });
 
     background = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    // This persistent context isn't the fixtures' one, so watch it here: the
+    // extension's delivery bridge must work under Savr's CSP (#149).
+    cspViolations = watchCspViolations(context);
+  });
+
+  test.afterEach(() => {
+    const found = cspViolations.splice(0);
+    expect(found, "pages logged Content-Security-Policy violations").toEqual([]);
   });
 
   test.afterAll(async () => {
