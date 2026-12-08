@@ -25,7 +25,7 @@ async function setupTestServer() {
   const store = new Armadietto.FileTree({ path: storagePath });
 
   // Create one test user per worker so parallel test workers don't share storage.
-  // MAX_TEST_WORKERS must match the workers count in playwright.config.ts.
+  // The e2e global setup sets MAX_TEST_WORKERS to Playwright's worker count.
   const maxWorkers = parseInt(process.env.MAX_TEST_WORKERS || "4", 10);
   const clientId = `http://localhost:${appPort}`;
   const tokens = [];

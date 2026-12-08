@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test, expect, type Page, type Route } from "@playwright/test";
+import { type Page, type Route } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 // A proxy that only exists inside page.route(): each test decides how it
 // answers. `.invalid` never resolves, so nothing leaks to a real network.

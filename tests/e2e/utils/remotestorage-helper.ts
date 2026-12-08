@@ -3,6 +3,7 @@
 // which don't have TypeScript types available
 
 import { Page } from "@playwright/test";
+import { test, waitForInPage } from "../fixtures";
 
 /**
  * Get the correct host for test servers based on environment
@@ -30,32 +31,90 @@ export function isAppUrl(url: string): boolean {
   return url.startsWith(getAppOrigin());
 }
 
-// Armadietto creates this many users; must match MAX_TEST_WORKERS in global-setup.ts
-const MAX_TEST_WORKERS = parseInt(process.env.MAX_TEST_WORKERS ?? "4", 10);
-
 /**
- * Get the RemoteStorage server address for a specific worker (testuser0, testuser1, …).
- * Each worker has its own Armadietto user so parallel workers don't share storage.
- * Wraps around if Playwright restarts a worker with a new index beyond MAX_TEST_WORKERS.
+ * The running test's worker slot, which picks its Armadietto test user
+ * (testuser0, testuser1, …).
+ *
+ * Keyed by `parallelIndex`, not `workerIndex` (#166). Playwright gives a
+ * restarted worker (after a failure, say) a new `workerIndex` but reuses the
+ * `parallelIndex` slot it replaces, so `parallelIndex` is the value that is
+ * unique among the workers running at any moment. Keyed by `workerIndex`, two
+ * running workers could end up on the same user and see each other's articles.
  */
-export function getWorkerStorageAddress(workerIndex: number): string {
-  const port = process.env.STORAGE_PORT ?? "8006";
-  return `testuser${workerIndex % MAX_TEST_WORKERS}@${getTestHost()}:${port}`;
+function workerSlot(): number {
+  return test.info().parallelIndex;
+}
+
+/** Name and storage-server port of the running test's own storage user. */
+function workerStorageUser(): { name: string; port: string } {
+  return { name: `testuser${workerSlot()}`, port: process.env.STORAGE_PORT ?? "8006" };
 }
 
 /**
- * Get the RS token for a worker, wrapping around if Playwright has restarted workers.
+ * The RemoteStorage address of the running test's own storage user.
+ * Global setup creates one user per worker, so parallel workers don't share storage.
  */
-export function getWorkerToken(tokens: string[], workerIndex: number): string {
-  return tokens[workerIndex % MAX_TEST_WORKERS];
+export function getWorkerStorageAddress(): string {
+  const { name, port } = workerStorageUser();
+  return `${name}@${getTestHost()}:${port}`;
 }
 
 /**
- * Get the RemoteStorage server address for tests (worker 0 / single-worker compat)
- * @deprecated Use getWorkerStorageAddress(test.info().workerIndex) for parallel tests
+ * The RS token for the running test's own storage user (`tokens` is
+ * `RS_TOKENS` from the test env). Throws if global setup made no user for this
+ * worker slot (global setup makes one per configured worker).
  */
-export function getRemoteStorageAddress(): string {
-  return getWorkerStorageAddress(0);
+export function getWorkerToken(tokens: string[]): string {
+  const slot = workerSlot();
+  const token = tokens[slot];
+  if (!token) {
+    throw new Error(
+      `No storage user for worker slot ${slot}: global setup created ${tokens.length}.`
+    );
+  }
+  return token;
+}
+
+/**
+ * Delete everything the running test's storage user holds under /savr/, over
+ * plain HTTP against the storage server, and check nothing is left.
+ *
+ * It doesn't go through the app's sync, which can time out under load and
+ * leave documents behind (#166). Call it at the start of a test, before any
+ * page connects, so no browser holds a cached copy that could sync back.
+ */
+export async function emptyWorkerStorage(token: string): Promise<void> {
+  // The storage server listens on localhost; this runs in Node, not the browser.
+  const { name, port } = workerStorageUser();
+  const root = `http://localhost:${port}/storage/${name}/savr/`;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const listFolder = async (url: string): Promise<string[]> => {
+    const response = await fetch(url, { headers });
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error(`GET ${url} failed: ${response.status}`);
+    const listing = (await response.json()) as { items?: Record<string, unknown> };
+    return Object.keys(listing.items ?? listing);
+  };
+
+  const emptyFolder = async (url: string): Promise<void> => {
+    for (const name of await listFolder(url)) {
+      if (name.endsWith("/")) {
+        await emptyFolder(url + name);
+      } else {
+        const response = await fetch(url + name, { method: "DELETE", headers });
+        if (!response.ok && response.status !== 404) {
+          throw new Error(`DELETE ${url + name} failed: ${response.status}`);
+        }
+      }
+    }
+  };
+
+  await emptyFolder(root);
+  const left = await listFolder(root);
+  if (left.length > 0) {
+    throw new Error(`Storage user still holds ${left.join(", ")} under ${root}`);
+  }
 }
 
 /**
@@ -76,7 +135,7 @@ export async function connectToRemoteStorage(
   token: string
 ): Promise<void> {
   // Wait for RemoteStorage to be initialized by RemoteStorageProvider
-  await page.waitForFunction(() => !!(window as any).remoteStorage, { timeout: 10000 });
+  await waitForInPage(page, () => !!(window as any).remoteStorage, { timeout: 10000 });
 
   await page.evaluate(
     async ({ userAddress, token }) => {
@@ -347,6 +406,17 @@ export async function getArticleFromDB(page: Page, slug: string): Promise<any> {
 }
 
 /**
+ * How many articles the page's Dexie store holds.
+ */
+export async function countArticlesInDB(page: Page): Promise<number> {
+  return await page.evaluate(async () => {
+    const db = (window as any).savrDb;
+    if (!db) throw new Error("savrDb not available");
+    return await db.articles.count();
+  });
+}
+
+/**
  * Trigger a reconcile (RS cache → Dexie) then poll Dexie until the article appears.
  * Use this after clearLocalIndexedDB + triggerRemoteStorageSync, because a sync cycle
  * alone won't restore articles when the RS cache already matches the server (no change
@@ -562,103 +632,5 @@ export async function clearLocalIndexedDB(page: Page): Promise<void> {
     if (!db) return;
     await db.articles.clear();
     console.log("Cleared all articles from local IndexedDB");
-  });
-}
-
-/**
- * Clear all articles from RemoteStorage and IndexedDB
- * Useful for cleaning up test state between tests
- */
-export async function clearAllArticles(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const rs = (window as any).remoteStorage;
-    if (!rs || !rs.remote || !rs.remote.connected) {
-      console.log("RemoteStorage not connected, skipping cleanup");
-      return;
-    }
-
-    const client = (window as any).remoteStorageClient;
-    if (!client) {
-      console.log("RemoteStorage client not found, skipping cleanup");
-      return;
-    }
-
-    try {
-      // Get all article directories
-      const listing = await client.getListing("saves/");
-
-      if (listing && typeof listing === "object") {
-        const slugs = Object.keys(listing);
-        console.log(`Clearing ${slugs.length} articles from RemoteStorage`);
-
-        // Delete each article directory
-        for (const slug of slugs) {
-          try {
-            await client.remove(`saves/${slug}/article.json`);
-            await client.remove(`saves/${slug}/`);
-            console.log(`Deleted article: ${slug}`);
-          } catch (err) {
-            console.warn(`Failed to delete article ${slug}:`, err);
-          }
-        }
-
-        // Trigger sync and wait for deletions to propagate to server
-        if (slugs.length > 0) {
-          console.log("Triggering sync to push deletions to server...");
-
-          // Trigger sync and wait for it to complete
-          await new Promise<void>((resolve) => {
-            let resolved = false;
-
-            const timeout = setTimeout(() => {
-              if (!resolved) {
-                resolved = true;
-                console.log("Sync timeout after 10 seconds, continuing...");
-                resolve();
-              }
-            }, 10000);
-
-            const onSyncDone = () => {
-              if (!resolved) {
-                resolved = true;
-                clearTimeout(timeout);
-                rs.removeEventListener("sync-done", onSyncDone);
-                console.log("Deletion sync completed");
-                // Add small buffer to ensure server has processed
-                setTimeout(resolve, 500);
-              }
-            };
-
-            rs.on("sync-done", onSyncDone);
-
-            // Trigger the sync
-            try {
-              rs.sync.sync();
-            } catch (err) {
-              console.warn("Error triggering sync:", err);
-              if (!resolved) {
-                resolved = true;
-                clearTimeout(timeout);
-                resolve();
-              }
-            }
-          });
-        }
-      }
-    } catch (error) {
-      console.warn("Error clearing RemoteStorage:", error);
-    }
-
-    // Clear IndexedDB
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const db = (window as any).savrDb;
-      if (db) {
-        await db.articles.clear();
-        console.log("Cleared all articles from IndexedDB");
-      }
-    } catch (error) {
-      console.warn("Error clearing IndexedDB:", error);
-    }
   });
 }
