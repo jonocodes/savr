@@ -30,6 +30,8 @@ jobs:
         run: just test-workers
       - name: Extension release script tests
         run: just test-extension
+      - name: Build tests (real vite builds; build stamp, CSP)
+        run: just test-build
       - name: Extension lint (AMO's unlisted rules)
         run: just lint-extension
 
@@ -51,7 +53,7 @@ jobs:
         run: sudo rm -f /etc/apt/sources.list.d/google-chrome*.list
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps
-      - name: Smoke tests
-        run: npx playwright test tests/e2e/smoke.spec.ts
+      - name: Smoke and Content-Security-Policy tests
+        run: npx playwright test tests/e2e/smoke.spec.ts tests/e2e/content-security-policy.spec.ts
         env:
           CI: true

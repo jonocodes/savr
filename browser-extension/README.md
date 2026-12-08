@@ -15,8 +15,8 @@ page and its images instead of the CORS proxy, so they work with no proxy
 configured. See [Saves typed into the app](#saves-typed-into-the-app).
 
 **YouTube watch pages** are special-cased: the transcript is extracted (opening
-the panel if needed) and delivered as raw content, exactly like the YouTube
-transcript bookmarklet — including the video thumbnail, which the app downloads
+the panel if needed) and delivered as raw content, exactly like the Savr
+bookmarklet does on YouTube — including the video thumbnail, which the app downloads
 like any article image. A video without a transcript falls back to the normal
 page scrape. This is on by default; **Extension settings → On YouTube, fetch the
 transcript instead of the page** turns it off.
@@ -221,7 +221,7 @@ The options page also links to the project on GitHub
 The extension reuses the app's bookmarklet ingest paths, minus the opener:
 
 1. A site-specific extractor runs first when one matches — today only YouTube
-   watch pages, which share their extraction with the transcript bookmarklet
+   watch pages, which share their extraction with the Savr bookmarklet
    (`youtube-transcript.js`). A successful extraction opens the app at
    `/?rawIngest=1`.
 2. Otherwise the background scrapes the active tab

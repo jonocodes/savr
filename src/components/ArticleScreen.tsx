@@ -54,7 +54,7 @@ import {
 import { Route } from "~/routes/article.$slug";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import { db } from "~/utils/db";
-import { Article, SummaryMeta } from "../../lib/src/models";
+import { Article } from "../../lib/src/models";
 import {
   removeArticle,
   patchArticleMetadata,
@@ -92,19 +92,16 @@ import { normalizeUrl, openOriginal } from "~/utils/net/url";
 import { isHttpUrl } from "../../lib/src/lib";
 import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
+import SummaryWarnings from "./SummaryWarnings";
 import {
   summarizeText,
+  buildSummaryMeta,
+  summaryWarnings,
   buildSummarySettings,
-  getProviderConfig,
-  getEffectiveSummaryModel,
   type SummarizationProgress,
 } from "~/utils/ai/summarization";
-import {
-  getSummarizationEnabledFromCookie,
-  getSummaryProviderFromCookie,
-  getSummaryCustomBaseUrlFromCookie,
-  getApiKeyForProvider,
-} from "~/utils/cookies";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
+import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 
 interface Props {
   /**
@@ -152,7 +149,7 @@ export default function ArticleScreen(_props: Props) {
     humanist: t("article.fontFamilyHumanist"),
     mono: t("article.fontFamilyMono"),
   };
-  const [_summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
+  const [summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
 
   const [html, setHtml] = useState("");
@@ -278,53 +275,50 @@ export default function ArticleScreen(_props: Props) {
       return;
     }
 
-    const provider = getSummaryProviderFromCookie();
-    const model = getEffectiveSummaryModel(provider);
-    const apiKey = getApiKeyForProvider(provider) || "";
-    const baseUrl = getSummaryCustomBaseUrlFromCookie();
-    const providerConfig = getProviderConfig(provider);
-
-    if (providerConfig?.requiresApiKey && !apiKey) {
-      enqueueSnackbar(t("article.setApiKey"), { variant: "warning" });
-      return;
-    }
-
-    if (providerConfig?.isCustom && !baseUrl.trim()) {
-      enqueueSnackbar(t("article.setServerUrl"), { variant: "warning" });
+    const saved = getSummaryConnection();
+    const connection = { ...saved, model: effectiveModel(saved) };
+    const problem = connectionProblem(connection);
+    if (problem) {
+      const message = { needsKey: "article.setApiKey", needsUrl: "article.setServerUrl", needsModel: "article.setModel" };
+      enqueueSnackbar(t(message[problem]), { variant: "warning" });
       return;
     }
 
     setIsSummarizing(true);
-    setSummaryProgress({ status: "summarizing" });
 
     const settings = buildSummarySettings();
 
     try {
       // Patch only the summary fields — summarization can take long enough for
       // sync to have updated the article, so we must not overwrite other fields.
-      const summary = await summarizeText(
+      const { summary, coverage, cutOff } = await summarizeText(
         articleText,
         settings,
-        provider,
-        apiKey,
-        model,
+        connection,
         (progress) => setSummaryProgress(progress),
-        baseUrl,
       );
-      const summaryMeta: SummaryMeta = {
-        model,
-        provider,
-        generatedAt: new Date().toISOString(),
+      const summaryMeta = buildSummaryMeta({
+        model: connection.model,
+        provider: connection.preset,
         detailLevel: settings.detailLevel,
-      };
+        coverage,
+        cutOff,
+      });
       await patchArticleMetadata(storage.client!, article.slug, { summary, summaryMeta });
-      enqueueSnackbar(successMessage);
+      // An incomplete summary is also flagged next to the summary itself, but
+      // say so here too: it's the moment the user is paying attention.
+      const warnings = summaryWarnings(t, { coverage, cutOff });
+      if (warnings.length > 0) {
+        enqueueSnackbar(warnings.join(" "), { variant: "warning" });
+      } else {
+        enqueueSnackbar(successMessage);
+      }
     } catch (error) {
       console.error("Summarization failed:", error);
       recordLog("error", "summary", "Manual summarization failed", {
         slug: article.slug,
-        provider,
-        model,
+        provider: connection.preset,
+        model: connection.model,
         error: errorMessage(error),
       });
       const detail = error instanceof Error ? error.message : t("article.unknownError");
@@ -1453,7 +1447,9 @@ export default function ArticleScreen(_props: Props) {
             <Box sx={{ mb: 2, display: "flex", alignItems: "center", gap: 2 }}>
               <CircularProgress size={20} />
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                {t("article.generatingSummary")}
+                {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
+                  ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
+                  : t("article.generatingSummary")}
               </Typography>
             </Box>
           )}
@@ -1491,6 +1487,7 @@ export default function ArticleScreen(_props: Props) {
                 },
               }}
             >
+              <SummaryWarnings {...article.summaryMeta} />
               <ReactMarkdown>{article.summary}</ReactMarkdown>
               {article.summaryMeta && (
                 <Typography

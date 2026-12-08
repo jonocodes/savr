@@ -1,0 +1,65 @@
+name: Summarization preset check
+
+# Presets are hard-coded URLs and model suggestions that providers can move,
+# retire, or stop offering for free. Weekly, confirm each still answers, and
+# open (or comment on) an issue when one doesn't. See `just check-presets`.
+#
+# Needs the maintainer's own keys as repo secrets (PRESET_CHECK_GEMINI_API_KEY,
+# PRESET_CHECK_OPENROUTER_API_KEY, PRESET_CHECK_OPENAI_API_KEY). With none set,
+# the run is skipped quietly rather than failing every week.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GEMINI_API_KEY: ${{ secrets.PRESET_CHECK_GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.PRESET_CHECK_OPENROUTER_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.PRESET_CHECK_OPENAI_API_KEY }}
+    steps:
+      - name: Any preset keys configured?
+        id: keys
+        run: |
+          if [ -n "$GEMINI_API_KEY$OPENROUTER_API_KEY$OPENAI_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No PRESET_CHECK_* secrets are set, so the preset check was skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.keys.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.keys.outputs.present == 'true'
+        with:
+          node-version: "20"
+          cache: "npm"
+      - uses: extractions/setup-just@v4
+        if: steps.keys.outputs.present == 'true'
+      - run: npm ci
+        if: steps.keys.outputs.present == 'true'
+      - name: Check presets
+        id: check
+        if: steps.keys.outputs.present == 'true'
+        # Explicit bash runs with -o pipefail, so a failure isn't hidden by tee.
+        shell: bash
+        run: just check-presets | tee report.md
+      - name: Report failure as an issue
+        if: failure() && steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Summarization preset check failing"
+          BODY="$(printf 'The weekly preset check failed ([run](%s)).\n\n%s\n' "$RUN_URL" "$(cat report.md)")"
+          EXISTING=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
