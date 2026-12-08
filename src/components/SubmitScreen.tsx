@@ -44,16 +44,16 @@ import { useRemoteStorage } from "./RemoteStorageProvider";
 import ProxyHealthBanner from "./ProxyHealthBanner";
 import SummaryWarnings from "./SummaryWarnings";
 import { useSnackbar } from "notistack";
-import { ingestHtml, ingestPdf, ingestImage } from "lib/src/ingestion";
+import { ingestHtml, ingestPdf, ingestImage } from "../../lib/src/ingestion";
 import { trackCapture } from "~/utils/telemetry";
-import type { Article } from "lib/src/models";
+import type { Article } from "../../lib/src/models";
 import { recordLog, errorMessage } from "~/utils/logging";
 import {
   detectContentType,
   convertToHtml,
   CONTENT_TYPE_OPTIONS,
   type ContentTypeOption,
-} from "lib/src/contentType";
+} from "../../lib/src/contentType";
 import { useTranslation } from "react-i18next";
 
 export default function SubmitScreen() {
