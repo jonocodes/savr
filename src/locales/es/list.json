@@ -19,6 +19,7 @@
     "syncingToRemoteStorage": "Sincronizando con el almacenamiento remoto...",
     "waitingForContent": "Esperando el contenido...",
     "rawContent": "contenido sin procesar",
+    "confirmDelivery": "¿Guardar «{{title}}» de {{site}}?",
     "addArticleTooltip": "Añadir artículo",
     "searchPlaceholder": "Buscar título, autor, publicación…",
     "closeSearch": "Cerrar búsqueda",

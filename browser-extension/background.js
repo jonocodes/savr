@@ -10,7 +10,7 @@
  *
  * YouTube watch pages are special-cased: the transcript extractor runs first
  * and, when it finds one, delivers raw content (`?rawIngest=1` → `savr-raw`)
- * exactly like the YouTube transcript bookmarklet.
+ * exactly like the bookmarklet does on YouTube.
  *
  * Delivery is queued in `storage.session` and retried when the app tab reports
  * `complete`, so a background context that is unloaded mid-save (Chrome
@@ -27,7 +27,7 @@ import {
   resolveToolbarClick,
   resolveYoutubeTranscripts,
 } from "./settings.js";
-import { scrapeYouTubeTranscript } from "./youtube-transcript.js";
+import { YOUTUBE_WATCH_URL, scrapeYouTubeTranscript } from "./youtube-transcript.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -194,7 +194,7 @@ async function injectDeliveryBridge(tabId, message) {
 const SITE_HANDLERS = [
   {
     id: "youtube",
-    matches: (url) => /^https:\/\/(www\.|m\.)?youtube\.com\/watch\b/.test(url),
+    matches: (url) => YOUTUBE_WATCH_URL.test(url),
     isEnabled: youtubeTranscriptsEnabled,
     extract: scrapeYouTubeTranscript,
   },

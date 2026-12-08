@@ -19,6 +19,7 @@
     "syncingToRemoteStorage": "Syncing to remote storage...",
     "waitingForContent": "Waiting for content...",
     "rawContent": "raw content",
+    "confirmDelivery": "Save “{{title}}” from {{site}}?",
     "addArticleTooltip": "Add article",
     "searchPlaceholder": "Search title, author, publication…",
     "closeSearch": "Close search",

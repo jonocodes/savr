@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   disconnectFromRemoteStorage,
@@ -6,6 +6,7 @@ import {
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -23,8 +24,9 @@ test.describe("Bulk Delete", () => {
     await page.goto("/");
     await page.waitForLoadState("networkidle");
 
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 
     // Ingest two articles so there's something to delete
@@ -81,7 +83,8 @@ test.describe("Bulk Delete", () => {
     await confirmButton.click();
 
     // Poll until Dexie is empty
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       async () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const db = (window as any).savrDb;
