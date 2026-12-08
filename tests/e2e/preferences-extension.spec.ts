@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 /**
- * Preferences offers the browser extension next to the bookmarklets. The
+ * Preferences offers the browser extension above the bookmarklet. The
  * install targets are build-configurable (VITE_FIREFOX_EXTENSION_URL /
  * VITE_CHROME_EXTENSION_URL). Firefox defaults to the extension's GitHub releases
  * (whose assets include the signed XPI); Chrome is hidden until a store

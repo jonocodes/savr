@@ -59,6 +59,36 @@ colliding or killing each other's servers.
 `getWorkerStorageAddress()`, and `getContentServerUrl()` so specs read the
 actual ports from the environment instead of hardcoding them.
 
+**One storage user per worker.** Global setup creates one Armadietto user per
+worker (`testuser0` … `testuser{N-1}`, N = Playwright's worker count, passed to
+Armadietto as `MAX_TEST_WORKERS`). `getWorkerStorageAddress()` and
+`getWorkerToken(RS_TOKENS)` pick the user from `test.info().parallelIndex`, the
+index that is unique among running workers. Don't key storage by `workerIndex`:
+a restarted worker gets a new one, and two running workers could then share a
+user (#166). Specs that run on the same worker do share its user, so every test
+that connects to storage starts with `emptyWorkerStorage(token)`, before any page
+connects. It deletes everything under `/savr/` over HTTP and checks nothing is
+left, so tests don't clean up after themselves. Don't clear through the app's
+sync instead: it can time out under load, leaving documents behind and eating
+the test's time budget.
+
+### Writing specs under the Content-Security-Policy
+
+The app enforces a Content-Security-Policy (#149, see README "Content-Security-Policy"),
+and every spec runs under it. Two rules follow, both enforced by ESLint in `tests/e2e/`:
+
+- Import `test` (and `expect`) from `tests/e2e/fixtures.ts`, not `@playwright/test`.
+  Its auto fixture fails a test whose browser context logs any CSP violation, so a
+  feature the policy breaks shows up as a failing spec. A spec that triggers
+  violations on purpose opts out with `test.use({ allowCspViolations: true })`.
+  Contexts a spec creates itself (`browser.newContext()`, the extension spec's
+  persistent context) aren't watched automatically; call `watchCspViolations(context)`
+  on them, as `extension-save.spec.ts` does.
+- Poll the page with `waitForInPage(page, fn, { arg, timeout })` from the same
+  file, not `page.waitForFunction`: Playwright compiles a waitForFunction predicate
+  with `eval` inside the page, which the policy refuses. `page.evaluate` isn't
+  affected.
+
 ### Testing with git worktrees
 
 - Run tests via `npm run test:e2e` (or the docker variant) from **each**
@@ -112,19 +142,22 @@ rm -f tests/e2e/.test-env.json
 | `add-article-dialog.spec.ts` | Add-article dialog interactions | Requires React hydration |
 | `failure-report.spec.ts` | Failed-capture report dialog: dismiss, prefilled GitHub issue, mobile reachability | Needs `VITE_FAILURE_REPORT_REPO` (set by the Playwright web-server env) |
 | `proxy-health.spec.ts` | CORS proxy health banner (#86): visible 429 from the proxy, a target's own 429 passed through a working proxy (no banner, report dialog still offered), capped-edge answer ("Couldn't save" notice, no report dialog, extension hint) without CORS headers (real local server — `route.fulfill` adds CORS headers itself), unreachable, and a failing target behind a working proxy (no banner) | Active |
+| `summarization-connection.spec.ts` | #170: summarization presets in Preferences — new user starts on Gemini and gets Flash-Lite, per-URL keys/models survive preset switches and reload, **Other…** trims a full `/chat/completions` URL, and an old Groq setup migrates to **Other…** with key and model | Providers' `/models` are faked with `page.route` |
 | `share-article.spec.ts` | Share menu on a list article: system share sheet (Web Share stubbed) and clipboard fallback | Active |
-| `ingest-local-article.spec.ts` | Article ingestion via UI, incl. PDF/markdown/image from `test_data/input/` | Serial |
-| `ingest-failed-image.spec.ts` | A failed image is replaced by a local placeholder in saved HTML (#75) | Serial |
-| `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Serial |
-| `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Serial |
-| `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Serial |
-| `delivery-security.spec.ts` | GHSA-cwwx-38cm-37px: a real cross-origin page can save itself via `?bookmarklet=` but not under a `javascript:` or another site's URL; "Visit original" never opens a script URL (even one already in the library) and opens web URLs with no `window.opener` | Active |
+| `ingest-local-article.spec.ts` | Article ingestion via UI, incl. PDF/markdown/image from `test_data/input/` | Active |
+| `ingest-failed-image.spec.ts` | A failed image is replaced by a local placeholder in saved HTML (#75) | Active |
+| `article-server-persistence.spec.ts` | Persist to RemoteStorage server and restore after local wipe | Active |
+| `edit-article-info.spec.ts` | Edit-article drawer: metadata fields, persistence | Active |
+| `bookmarklet-click.spec.ts` | Runs the Preferences bookmarklet itself: page HTML on an ordinary page, transcript on a (fixture) YouTube watch page, page HTML when the video has no transcript | Active |
+| `bookmarklet-sync.spec.ts` | Bookmarklet `?bookmarklet=` ingestion flow via postMessage | Active |
+| `content-security-policy.spec.ts` | #149: the page carries a policy without `'unsafe-inline'`/`'unsafe-eval'` in `script-src`; an injected inline `<script>`, inline event handler, `javascript:` URL and foreign-origin script are all refused | Active (every other spec also fails on CSP violations, see above) |
+| `delivery-security.spec.ts` | GHSA-cwwx-38cm-37px / #150: a real cross-origin page can save itself via `?bookmarklet=` or `?rawIngest=1`, only after the user confirms the save prompt (Cancel drops it; the real Preferences bookmarklet still saves, both a page and, on a YouTube watch URL, its transcript, and reports "saved" only after Save), and never under a `javascript:` or another site's URL; "Visit original" never opens a script URL (even one already in the library) and opens web URLs with no `window.opener` | Active |
 | `extension-delivery.spec.ts` | App-side extension contract: `savr-ready` announced on the app's own window with no opener, page-side `savr-html` ingested; image bridge with a simulated relay (no app-side image requests, downloader logged) | Active |
 | `extension-save.spec.ts` | Loads `browser-extension/` into Chromium and saves a fixture page end to end, incl. images downloaded by the extension | Launches its own persistent context; Firefox packaging checked via `web-ext lint` |
 | `multi-browser-sync.spec.ts` | Add/delete propagation across two browser contexts (manual sync trigger) | Active |
 | `multi-browser-archive-sync.spec.ts` | Deletion, metadata-edit, and archive-state sync across contexts | Active |
 | `natural-sync.spec.ts` | Background-interval sync with no manual trigger | Active |
-| `incremental-sync.spec.ts` | Local articles preserved across reload | Serial |
+| `incremental-sync.spec.ts` | Local articles preserved across reload | Active |
 | `sync-no-loop.spec.ts` | Regression: reconcile must not re-fire after sync settles | Contains intentional 20s wait |
 | `sync-clears-local-on-connect.spec.ts` | Clear-local-on-connect semantics | Skipped (behavior not implemented) |
 | `bulk-delete.spec.ts` | Delete All wipes Dexie and RemoteStorage cache | Active |
@@ -157,6 +190,15 @@ npm run lint:fix  # Auto-fix where possible
 ```bash
 npm run build
 ```
+
+There are no app version numbers (#68). `vite build` bakes its UTC start time in
+as `__BUILD_TIMESTAMP__` and `lib/src/buildInfo.ts` reads it. Preferences shows
+it as **Deployed**, and saved articles record it in `ingestPlatform`. Where no
+build has run (dev server, Jest, Storybook) it is absent, and saved articles say
+`typescript/web (dev)`. `just test-build` runs a real build and checks that the
+timestamp made it into the bundle, and that the built `index.html` carries the
+Content-Security-Policy meta tag (`scripts/csp-build.test.mjs`). See `VITE_BUILD_TIMESTAMP` in
+[ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) to pin it.
 
 ### Run Dev Server
 

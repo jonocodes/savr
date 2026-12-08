@@ -4,6 +4,12 @@ export type SummaryMeta = {
   provider: string;
   generatedAt: string; // ISO 8601 timestamp
   detailLevel?: number; // 0-4 detail level used, if available
+  // Fraction (0-1) of the article text the summary is based on, read from the
+  // start. Absent means all of it; set when the text was too long to read in full.
+  coverage?: number;
+  // True when the model hit its output limit, so the summary may stop mid-way
+  // or be missing content. Absent otherwise.
+  cutOff?: boolean;
 };
 
 export type Article = {
