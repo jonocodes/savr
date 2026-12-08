@@ -45,7 +45,7 @@
     "@tanstack/react-router": "^1.127.3",
     "@tanstack/react-router-devtools": "^1.127.3",
     "dexie": "^4.0.11",
-    "dexie-react-hooks": "^1.1.7",
+    "dexie-react-hooks": "^4.4.0",
     "dompurify": "^3.5.0",
     "i18next": "^27.2.10",
     "js-md5": "^0.8.3",
