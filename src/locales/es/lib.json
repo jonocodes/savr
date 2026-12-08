@@ -12,6 +12,8 @@
     "creatingThumbnail": "creando miniatura",
     "generatingSummary": "generando resumen",
     "summaryGenerated": "resumen generado",
+    "summaryGeneratedPartial": "resumen generado solo a partir del primer {{percent}}% del texto (demasiado largo para resumirlo entero)",
+    "summaryCutOff": "el resumen puede estar incompleto: el modelo de IA alcanzó su límite de longitud de salida",
     "summaryGenerationSkipped": "generación de resumen omitida (error de API)",
     "processingPdf": "procesando PDF",
     "savingPdf": "guardando PDF",

@@ -1,4 +1,5 @@
-import { test, expect, type Page, type Locator } from "@playwright/test";
+import { type Page, type Locator } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { getContentServerUrl } from "./utils/remotestorage-helper";
 
 // Must match VITE_FAILURE_REPORT_REPO in playwright.config.ts.

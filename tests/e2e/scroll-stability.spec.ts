@@ -1,10 +1,12 @@
-import { test, expect, Page } from "@playwright/test";
+import { Page } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import zlib from "node:zlib";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
   getWorkerStorageAddress,
   getWorkerToken,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -140,7 +142,8 @@ async function seedArticle(
   page: Page,
   opts: { progress: number; withImages: boolean }
 ) {
-  await page.waitForFunction(
+  await waitForInPage(
+    page,
     () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
     { timeout: 20000 }
   );
@@ -279,8 +282,9 @@ test.describe("Article scroll position stability", () => {
   });
 
   test("sync connected, resumed article — remote progress write in flight", async ({ page }) => {
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 
     await seedArticle(page, { progress: 45, withImages: false });
@@ -380,9 +384,10 @@ test.describe("Article scroll position stability", () => {
    * ArticleScreen re-renders with a progress value that disagrees with where
    * the reader actually is.
    */
-  test("second device writes progress while reading", async ({ browser }, testInfo) => {
-    const token = getWorkerToken(testEnv.RS_TOKENS, testInfo.workerIndex);
-    const address = getWorkerStorageAddress(testInfo.workerIndex);
+  test("second device writes progress while reading", async ({ browser }) => {
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    const address = getWorkerStorageAddress();
 
     const readerCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -562,7 +567,8 @@ test.describe("Article scroll position stability", () => {
       await route.fulfill({ status: 200, contentType: "image/png", body: PNG });
     });
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
       { timeout: 20000 }
     );
@@ -712,7 +718,8 @@ test.describe("Article scroll position stability", () => {
       });
     });
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
       { timeout: 20000 }
     );
@@ -798,7 +805,8 @@ test.describe("Article scroll position stability", () => {
       });
     });
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as any).savrDb && !!(window as any).remoteStorageClient,
       { timeout: 20000 }
     );

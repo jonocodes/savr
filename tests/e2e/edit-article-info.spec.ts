@@ -1,14 +1,14 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
   getArticleFromDB,
   deleteArticleFromStorage,
   deleteArticleFromDB,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -17,8 +17,9 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Edit Article Info", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage
-  test.describe.configure({ mode: 'serial' });
+  // Each test ingests an article in beforeEach, over the network; under
+  // full-suite load that alone can take several seconds.
+  test.setTimeout(60000);
 
   test.beforeEach(async ({ page }) => {
     // Navigate to app
@@ -39,10 +40,10 @@ test.describe("Edit Article Info", () => {
     await page.waitForLoadState("networkidle");
 
     // Connect to RemoteStorage
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
-    await clearAllArticles(page);
 
     // Ingest a test article
     const addButton = page

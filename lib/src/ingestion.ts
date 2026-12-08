@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import * as uri from "uri-js";
 import { Article } from "./models";
-import { version } from "../../package.json" with { type: "json" };
+import { INGEST_PLATFORM } from "./buildInfo";
 import mime from "mime";
 import BaseClient from "remotestoragejs/release/types/baseclient";
 import ArticleTemplate, { createArticleObject } from "./article";
@@ -31,12 +31,14 @@ import {
 } from "~/utils/net/imageSources";
 import { downloadPage, PageDownloadError, proxyPageSource, type PageSource } from "~/utils/net/pageSources";
 import { md5 } from "js-md5";
-import { summarizeText, buildSummarySettings, getEffectiveSummaryModel, type SummaryProvider } from "~/utils/ai/summarization";
 import {
-  getSummarizationEnabledFromCookie,
-  getSummaryProviderFromCookie,
-  getApiKeyForProvider,
-} from "~/utils/cookies";
+  summarizeText,
+  buildSummaryMeta,
+  buildSummarySettings,
+  coveragePercent,
+} from "~/utils/ai/summarization";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
+import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 import { convertToHtml, detectContentType } from "./contentType";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { t } from "./messages";
@@ -716,7 +718,7 @@ export function readabilityToArticle(
     author: author,
     publishedDate: pubDate?.toISOString(),
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "bookmarklet",
     mimeType: contentType,
     wordCount: wordCount,
@@ -792,7 +794,7 @@ export async function ingestRaw(
     author: params.author?.trim() || null,
     publishedDate: params.publishedDate?.trim() || undefined,
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "raw",
     mimeType: "text/html",
     wordCount: calcWordCount(bodyHtml),
@@ -871,22 +873,38 @@ async function persistArticle(
 
   await storageClient?.storeFile("text/html", getFilePathContent(article.slug), rendered);
 
-  // Generate AI summary (if enabled in preferences and API key is configured)
+  // Generate AI summary (if enabled in preferences and the connection is usable:
+  // a URL, a key where the preset needs one, and a model)
   const summarizationEnabled = getSummarizationEnabledFromCookie();
-  const provider = getSummaryProviderFromCookie() as SummaryProvider;
-  const apiKey = getApiKeyForProvider(provider);
+  const savedConnection = getSummaryConnection();
+  const connection = { ...savedConnection, model: effectiveModel(savedConnection) };
+  const provider = connection.preset;
 
-  if (summarizationEnabled && apiKey) {
+  if (summarizationEnabled && !connectionProblem(connection)) {
     sendMessageWithLog(80, t("generatingSummary"));
     try {
       const plainText = extractTextFromHtml(content);
       if (plainText.length > 100) {
-        const model = getEffectiveSummaryModel(provider);
-        const summary = await summarizeText(plainText, buildSummarySettings(), provider, apiKey, model);
+        const settings = buildSummarySettings();
+        const { summary, coverage, cutOff } = await summarizeText(plainText, settings, connection);
         if (summary) {
           article.summary = summary;
-          sendMessageWithLog(null, t("summaryGenerated"));
+          // Kept in summaryMeta so the article screen flags an incomplete summary.
+          article.summaryMeta = buildSummaryMeta({
+            model: connection.model,
+            provider,
+            detailLevel: settings.detailLevel,
+            coverage,
+            cutOff,
+          });
+          sendMessageWithLog(
+            null,
+            coverage < 1
+              ? t("summaryGeneratedPartial", { percent: coveragePercent(coverage) })
+              : t("summaryGenerated")
+          );
         }
+        if (cutOff) sendMessageWithLog(null, t("summaryCutOff"));
       }
     } catch (error) {
       console.error("Failed to generate summary during ingestion:", error);
@@ -975,7 +993,7 @@ export async function ingestPdf(
     author: null,
     publishedDate: null,
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "url",
     mimeType: "application/pdf",
     wordCount: null,
@@ -1073,7 +1091,7 @@ export async function ingestImage(
     author: null,
     publishedDate: null,
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "url",
     mimeType: mimeType,
     wordCount: null,
@@ -1321,150 +1339,3 @@ export async function ingestUrl(
 
   return article;
 }
-
-// export async function ingestCurrentPage(
-//   storageClient: BaseClient | null,
-//   html: string,
-//   contentType: string,
-//   url: string | null,
-//   sendMessage: (percent: number | null, message: string | null) => void
-// ) {
-//   sendMessage(0, "start");
-
-//   // const response = await fetch(`${corsProxy}${url}`);
-
-//   const contentTypeHeader = "text/html"; //response.headers.get("content-type")
-
-//   if (!contentTypeHeader) {
-//     throw new Error("cant determine content type");
-//   }
-
-//   // sendMessage(10, "scraping article");
-
-//   var article: Article | null = null;
-
-//   console.log(`contentTypeHeader = ${contentTypeHeader}`);
-
-//   try {
-//     const extension = mime.getExtension(contentTypeHeader);
-//     const mimeType = mime.getType(extension ?? "");
-
-//     // const mimeType = new MIMEType(contentTypeHeader);
-
-//     if (!mimeType || !mimeToExt.hasOwnProperty(mimeType)) {
-//       throw new Error(`Unsupported content type: ${contentTypeHeader}`);
-//     }
-
-//     if (mimeType === "text/html") {
-//       article = await ingestHtml2(storageClient, html, contentTypeHeader, url, sendMessage);
-
-//       // } else if (mimeType.subtype === 'pdf') {
-
-//       //   let [tempLocalPath, checksum] = await storeBinary(mimeType, getReadableStream(response))
-
-//       //   article = await articleFromPdf(checksum, url)
-
-//       //   finalizeFileLocation(tempLocalPath, article)
-
-//       //   // TODO: thumbnail
-
-//       // } else if (mimeType.type === 'image') {
-
-//       //   let [tempLocalPath, checksum] = await storeBinary(mimeType, getReadableStream(response))
-
-//       //   article = articleFromImage(mimeType, checksum, url)
-
-//       //   finalizeFileLocation(tempLocalPath, article)
-
-//       //   createThumbnail([getFilePath(article)], getSaveDirPath(article.slug))
-//     } else {
-//       throw new Error(`No handler for content type ${contentTypeHeader}`);
-//     }
-
-//     article.ingestSource = "url";
-//     article.mimeType = mimeType;
-//   } catch (error) {
-//     console.error(error);
-//     throw new Error("error during ingestion");
-//   }
-
-//   storageClient?.storeFile(
-//     "application/json",
-//     getFilePathMetadata(article.slug),
-//     JSON.stringify(article, null, 2)
-//   );
-
-//   // TODO: dbManager.upsertArticle(article);
-
-//   // if (existingArticleIndex != -1) {
-//   //   db.data.articles[existingArticleIndex] = article;
-//   // } else {
-//   //   // keep the most recent at the top since its easier to read that way
-//   //   db.data.articles.unshift(article);
-//   // }
-
-//   // await db.write();
-
-//   // TODO: await createLocalHtmlList(dbManager);
-
-//   sendMessage(100, `Finished saving: ${article.title.length > 200 ? article.title.substring(0, 200) + '...' : article.title}`);
-
-//   return article;
-// }
-
-// function ingestPlainText(text: string, url: string|null): Article {
-
-//   const title = `txt ${Date.now() + 0}`
-//   const slug = stringToSlug(title)
-
-//   const article: Article = {
-//     slug: slug,
-//     title: title,
-//     url: url,
-//     state: "unread",
-//     publication: null,
-//     author: null,
-//     publishedDate: null,
-//     ingestDate: new Date().toISOString(),
-//     ingestPlatform: `typescript/web (${version})`,
-//     ingestSource: "????",
-//     mimeType: "text/plain",
-//     defaultReadTimeMinutes: 1,  // TODO: set this correctly
-//     progress: 0,
-//   };
-
-//   const content = `<pre>${text}</pre>`
-
-//   // let [article, content] = readabilityToArticle(html, url)
-
-//   const saveDir = "saves/" + article.slug;
-
-//   const rendered = ArticleTemplate({
-//     title: article.title,
-//     byline: article.author || 'unknown author',
-//     published: generateInfoForArticle(article),
-//     readTime: `${article.defaultReadTimeMinutes} minute read`,
-//     content: content,
-//     // metadata: JSON.stringify({ ingestPlatform: version }, null, 2)
-//     // namespace: rootPath,
-
-//   })
-
-//   // const rendered = renderTemplate("article", {
-//   //   title: article.title,
-//   //   byline: article.author,
-//   //   published: generateInfoForArticle(article),
-//   //   readTime: `${article.defaultReadTimeMinutes} minute read`,
-//   //   content: content,
-//   //   metadata: JSON.stringify({ ingestPlatform: version }, null, 2)
-//   //   // namespace: rootPath,
-//   // });
-
-//   if (!fs.existsSync(saveDir)) {
-//     fs.mkdirSync(saveDir, { recursive: true });
-//   }
-
-//   fs.writeFileSync(saveDir + "/index.html", rendered);
-
-//   return article
-// }
