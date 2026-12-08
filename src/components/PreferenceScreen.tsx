@@ -787,8 +787,7 @@ export default function PreferencesScreen() {
                       variant="body2"
                       component="div"
                       data-testid="proxy-health-status"
-                      color={proxyHealthState.problem ? "warning.main" : "text.secondary"}
-                      sx={{ mt: 0.5 }}
+                      sx={{ mt: 0.5, color: proxyHealthState.problem ? "warning.main" : "text.secondary" }}
                     >
                       {proxyHealthState.problem
                         ? proxyProblemMessage(t, proxyHealthState.problem, proxyHealthState.status)
@@ -1039,12 +1038,14 @@ export default function PreferencesScreen() {
                     fullWidth
                     size="small"
                     placeholder={t("prefs.endpointUrlPlaceholder")}
-                    inputProps={{
-                      "aria-label": t("prefs.endpointUrl"),
-                      spellCheck: false,
-                      autoCapitalize: "off",
-                      autoCorrect: "off",
-                      style: { fontFamily: "monospace" },
+                    slotProps={{
+                      htmlInput: {
+                        "aria-label": t("prefs.endpointUrl"),
+                        spellCheck: false,
+                        autoCapitalize: "off",
+                        autoCorrect: "off",
+                        style: { fontFamily: "monospace" },
+                      },
                     }}
                   />
                 </SettingField>
@@ -1084,26 +1085,28 @@ export default function PreferencesScreen() {
                       size="small"
                       type={showApiKey ? "text" : "password"}
                       placeholder={t("prefs.apiKeyPlaceholder")}
-                      inputProps={{ "aria-label": t("prefs.apiKey") }}
-                      InputProps={{
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <IconButton
-                              onClick={() => setShowApiKey(!showApiKey)}
-                              edge="end"
-                              size="small"
-                              aria-label={
-                                showApiKey ? t("prefs.hideApiKey") : t("prefs.showApiKey")
-                              }
-                            >
-                              {showApiKey ? (
-                                <VisibilityOff fontSize="small" />
-                              ) : (
-                                <Visibility fontSize="small" />
-                              )}
-                            </IconButton>
-                          </InputAdornment>
-                        ),
+                      slotProps={{
+                        htmlInput: { "aria-label": t("prefs.apiKey") },
+                        input: {
+                          endAdornment: (
+                            <InputAdornment position="end">
+                              <IconButton
+                                onClick={() => setShowApiKey(!showApiKey)}
+                                edge="end"
+                                size="small"
+                                aria-label={
+                                  showApiKey ? t("prefs.hideApiKey") : t("prefs.showApiKey")
+                                }
+                              >
+                                {showApiKey ? (
+                                  <VisibilityOff fontSize="small" />
+                                ) : (
+                                  <Visibility fontSize="small" />
+                                )}
+                              </IconButton>
+                            </InputAdornment>
+                          ),
+                        },
                       }}
                     />
                     <Button
@@ -1230,10 +1233,10 @@ export default function PreferencesScreen() {
                       mt: -1,
                     }}
                   >
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {t("prefs.detailLevel.0")}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {t("prefs.detailLevel.4")}
                     </Typography>
                   </Box>
