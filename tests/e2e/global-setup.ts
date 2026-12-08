@@ -47,7 +47,7 @@ async function waitForServer(
   throw new Error(`Server at ${url} did not respond within ${timeoutMs}ms`);
 }
 
-export default async function globalSetup(_config: FullConfig) {
+export default async function globalSetup(config: FullConfig) {
   console.log("\n🚀 Starting test servers...\n");
 
   // Ports are set by scripts/run-e2e.js (derived per worktree) so concurrent
@@ -74,7 +74,8 @@ export default async function globalSetup(_config: FullConfig) {
       NODE_ENV: "test", // Signals to armadietto.cjs to use the automated-test ports
       APP_PORT: String(appPort),
       STORAGE_PORT: String(storagePort),
-      MAX_TEST_WORKERS: process.env.CI ? "2" : "4", // Must match workers in playwright.config.ts
+      // One storage user per worker; specs pick theirs by parallelIndex.
+      MAX_TEST_WORKERS: String(config.workers),
     },
   });
 
@@ -86,10 +87,10 @@ export default async function globalSetup(_config: FullConfig) {
     const output = data.toString();
     console.log("[Armadietto]", output.trim());
 
-    const tokenMatch = output.match(/Token\[(\d+)\]:\s+(.+)/);
-    if (tokenMatch) {
+    // One chunk can hold several token lines.
+    for (const tokenMatch of output.matchAll(/Token\[(\d+)\]:\s+(\S+)/g)) {
       const idx = parseInt(tokenMatch[1], 10);
-      tokens[idx] = tokenMatch[2].trim();
+      tokens[idx] = tokenMatch[2];
       console.log(`✅ Captured OAuth token for testuser${idx}`);
     }
 
@@ -172,7 +173,7 @@ export default async function globalSetup(_config: FullConfig) {
   }
 
   // Store tokens and PIDs for tests and teardown.
-  // RS_TOKENS[workerIndex] is the token for testuser{workerIndex}.
+  // RS_TOKENS[i] is the token for testuser{i}; specs pick theirs by parallelIndex.
   // RS_TOKEN is kept as an alias for RS_TOKENS[0] (backward compat).
   const testEnv = {
     RS_TOKEN: tokens[0],

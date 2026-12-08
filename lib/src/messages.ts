@@ -23,6 +23,8 @@ export const LIB_MESSAGES = {
   creatingThumbnail: "creating thumbnail",
   generatingSummary: "generating summary",
   summaryGenerated: "summary generated",
+  summaryGeneratedPartial: "summary generated from only the first {{percent}}% of the text (too long to summarize in full)",
+  summaryCutOff: "summary may be incomplete: the AI model hit its output length limit",
   summaryGenerationSkipped: "summary generation skipped (API error)",
   processingPdf: "processing PDF",
   savingPdf: "saving PDF",

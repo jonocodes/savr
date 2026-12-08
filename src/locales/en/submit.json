@@ -10,6 +10,7 @@
     "enterContentFirst": "Please enter some content first",
     "apiKeyRequired": "Please set up your API key in Preferences",
     "serverUrlRequired": "Please set the server URL in Preferences",
+    "modelRequired": "Please choose a model in Preferences",
     "contentTooShort": "Content is too short to summarize",
     "summaryFailed": "Failed to generate summary: {{error}}",
     "unknownError": "Unknown error",
