@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -8,7 +8,8 @@ import {
   getWorkerStorageAddress,
   getWorkerToken,
   getContentServerUrl,
-  clearAllArticles,
+  countArticlesInDB,
+  emptyWorkerStorage,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
 
@@ -40,8 +41,13 @@ test.describe("Multi-Browser Archive Sync", () => {
     const slug = "death-by-a-thousand-cuts";
 
     try {
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-      const storageAddress = getWorkerStorageAddress(test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      const storageAddress = getWorkerStorageAddress();
+
+      // Earlier specs on this worker share the storage user. Empty it on the
+      // server before either browser connects, so both start from nothing and
+      // every article they show afterwards came from this test (#166).
+      await emptyWorkerStorage(token);
 
       // Setup both browsers
       console.log("📱 Browser 1: Setting up...");
@@ -49,9 +55,6 @@ test.describe("Multi-Browser Archive Sync", () => {
       await page1.waitForLoadState("networkidle");
       await connectToRemoteStorage(page1, storageAddress, token);
       await waitForRemoteStorageSync(page1);
-      // The storage user is shared per worker; start from an empty store so
-      // articles left by other specs don't show up in Browser 2.
-      await clearAllArticles(page1);
       console.log("✅ Browser 1: Connected and synced");
 
       console.log("📱 Browser 2: Setting up...");
@@ -60,6 +63,9 @@ test.describe("Multi-Browser Archive Sync", () => {
       await connectToRemoteStorage(page2, storageAddress, token);
       await waitForRemoteStorageSync(page2);
       console.log("✅ Browser 2: Connected and synced");
+
+      expect(await countArticlesInDB(page1), "Browser 1 starts with an empty store").toBe(0);
+      expect(await countArticlesInDB(page2), "Browser 2 starts with an empty store").toBe(0);
 
       // Ingest article in Browser 1
       console.log("1️⃣  Browser 1: Ingesting article...");
@@ -121,7 +127,8 @@ test.describe("Multi-Browser Archive Sync", () => {
       console.log("4️⃣  Browser 2: Waiting for deletion to propagate...");
       await triggerRemoteStorageSync(page2);
 
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (s: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
@@ -133,13 +140,15 @@ test.describe("Multi-Browser Archive Sync", () => {
             return false;
           }
         },
-        slug,
-        { timeout: 30000 },
+        { arg: slug, timeout: 30000 },
       );
 
-      // Article should be fully gone — not showing as "(content missing)" either
+      // Article should be fully gone, not left as a "(content missing)" row.
+      // Both stores started empty, so the deleted article was Browser 2's only
+      // row: no rows at all means no leftover of it.
       await expect(page2.getByText(/Death/i)).not.toBeVisible({ timeout: 5000 });
-      await expect(page2.getByText("(content missing)")).not.toBeVisible();
+      await expect(page2.getByTestId("article-menu-button")).toHaveCount(0);
+      expect(await countArticlesInDB(page2), "Browser 2's store is empty again").toBe(0);
       console.log("✅ Browser 2: Article fully deleted from UI and IndexedDB");
 
       console.log("\n🎉 Cross-browser deletion test passed!");
@@ -163,8 +172,9 @@ test.describe("Multi-Browser Archive Sync", () => {
     const slug = "death-by-a-thousand-cuts";
 
     try {
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-      const storageAddress = getWorkerStorageAddress(test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
+      const storageAddress = getWorkerStorageAddress();
 
       // Setup both browsers
       await page1.goto("/");
@@ -197,15 +207,15 @@ test.describe("Multi-Browser Archive Sync", () => {
       await waitForRemoteStorageSync(page1);
       await triggerRemoteStorageSync(page2);
       // Poll until Browser 2 has the article in Dexie
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (s: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
           if (!db) return false;
           try { return !!(await db.articles.get(s)); } catch { return false; }
         },
-        slug,
-        { timeout: 20000 },
+        { arg: slug, timeout: 20000 },
       );
       console.log("✅ Browser 2: Article synced");
 
@@ -238,7 +248,8 @@ test.describe("Multi-Browser Archive Sync", () => {
       console.log("3️⃣  Browser 2: Waiting for metadata update...");
       await triggerRemoteStorageSync(page2);
 
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async (s: string) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const db = (window as any).savrDb;
@@ -248,8 +259,7 @@ test.describe("Multi-Browser Archive Sync", () => {
             return article?.title === "Updated Title From Browser 1";
           } catch { return false; }
         },
-        slug,
-        { timeout: 20000 },
+        { arg: slug, timeout: 20000 },
       );
 
       const article2 = await getArticleFromDB(page2, slug);
@@ -290,9 +300,10 @@ test.describe("Multi-Browser Archive Sync", () => {
       await page1.waitForLoadState("networkidle");
       console.log("✅ Browser 1: App loaded");
 
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
       console.log("🔗 Browser 1: Connecting to RemoteStorage...");
-      await connectToRemoteStorage(page1, getWorkerStorageAddress(test.info().workerIndex), token);
+      await connectToRemoteStorage(page1, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page1);
       console.log("✅ Browser 1: RemoteStorage connected and synced");
 
@@ -303,7 +314,7 @@ test.describe("Multi-Browser Archive Sync", () => {
       console.log("✅ Browser 2: App loaded");
 
       console.log("🔗 Browser 2: Connecting to RemoteStorage...");
-      await connectToRemoteStorage(page2, getWorkerStorageAddress(test.info().workerIndex), token);
+      await connectToRemoteStorage(page2, getWorkerStorageAddress(), token);
       await waitForRemoteStorageSync(page2);
       console.log("✅ Browser 2: RemoteStorage connected and synced");
 
@@ -410,7 +421,8 @@ test.describe("Multi-Browser Archive Sync", () => {
 
       // Wait for Dexie to reflect the archived state — more reliable than a fixed timeout.
       // The change handler (storage.ts) writes the new article state to Dexie via event.newValue.
-      await page2.waitForFunction(
+      await waitForInPage(
+        page2,
         async () => {
           const db = (window as unknown as { savrDb?: { articles: { get: (k: string) => Promise<{ state?: string } | undefined> } } }).savrDb;
           if (!db) return false;

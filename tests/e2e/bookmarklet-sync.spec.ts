@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -8,10 +8,10 @@ import {
   verifyArticleFilesOnServer,
   deleteArticleFromStorage,
   deleteArticleFromDB,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -20,8 +20,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Bookmarklet Server Sync", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
 
   // Bookmarklet tests involve sync operations which can take time
   test.setTimeout(120000); // 2 minutes
@@ -45,12 +43,11 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.waitForLoadState("networkidle");
 
     // Connect to RemoteStorage
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
 
-    // Clear all articles from server
-    await clearAllArticles(page);
   });
 
   test("should sync article to remote server before bookmarklet window closes", async ({
@@ -73,7 +70,8 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.waitForLoadState("networkidle");
 
     // Wait for RemoteStorage to be initialized
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -166,7 +164,8 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.goto(bookmarkletUrl);
     await page.waitForLoadState("networkidle");
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -287,7 +286,8 @@ test.describe("Bookmarklet Server Sync", () => {
     await page.goto(bookmarkletUrl);
     await page.waitForLoadState("networkidle");
 
-    await page.waitForFunction(
+    await waitForInPage(
+      page,
       () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
       { timeout: 10000 }
     );
@@ -336,7 +336,8 @@ test.describe("Bookmarklet Server Sync", () => {
 
     try {
       // Reconnect to RemoteStorage if disconnected
-      await page.waitForFunction(
+      await waitForInPage(
+        page,
         () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage,
         { timeout: 5000 }
       ).catch(() => {
