@@ -19,7 +19,8 @@ export function loadTestEnv(): TestEnv {
   } catch (error) {
     throw new Error(
       `Failed to load test environment from ${envPath}. ` +
-        `Make sure global-setup.ts ran successfully. Error: ${error}`
+        `Make sure global-setup.ts ran successfully. Error: ${error}`,
+      { cause: error }
     );
   }
 }
