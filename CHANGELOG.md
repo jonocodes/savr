@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-08
+
+- Savr now has a written browser support policy (README, **Browser support**): Safari/iOS 16.4+, Chrome/Edge 111+ and Firefox 114+ are supported, and iOS 15.4–16.3 (iPhone 6s, 7 and first-generation SE) is best effort. The build target in `vite.config.ts` is pinned to match, so a tooling upgrade can no longer quietly drop devices. A new CI workflow, **Old browsers**, loads every pull request's build in WebKit 16.4 and 15.4 and walks the main screens. It has already caught one regression: a regex lookbehind, which Safari only parses from 16.4, stopped the app loading on older iPhones. Lookbehind is now rejected by lint in `src/`
+- Saving articles works on iOS 15 again: page, image and proxy-health fetches used `AbortSignal.timeout`, which Safari only has from 16, and now fall back to a plain timer (`timeoutSignal`)
+- An article's storage size (article info) now lists just that article's folder instead of every file in storage, and `minimatch` is gone
+- Dependency updates, with no intended change in behaviour: MUI 5 → 9, Vite 6 → 8 (with vite-plugin-pwa 2; builds run on Node 24, pinned in `.nvmrc`), TypeScript 6, ESLint 10, i18next 27, React 19.3, TanStack Router 1.170, dompurify 3.5, Dexie 4.4, dexie-react-hooks 4, mime 4, jsdom 29 and Storybook 10, whose build works again. Tailwind was removed: its directives had been commented out, so it generated no CSS. The production `npm audit` went from 24 issues, one critical, to 1 moderate (`showdown`, which has no fixed release)
+
 ## 2026-11-28
 
 - Preferences now has a single **Bookmarklet** instead of two: the same **savr save** link saves the page you're on, and on a YouTube watch page it saves the video's transcript (falling back to a normal page save when there is none, like the extension). It's listed below the browser extension, which is now the recommended way to save on desktop, and its hint says it needs a CORS proxy for images. A transcript save now also says "Article saved successfully!" when you clicked **Save** and close the Savr tab. If you installed the old **savr yt transcript** bookmarklet, it still works, but you can replace both with the new one. The YouTube URL pattern now lives in `browser-extension/youtube-transcript.js` with the extractor, shared by the extension and the bookmarklet
