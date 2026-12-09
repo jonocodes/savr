@@ -45,6 +45,7 @@ jobs:
             required: false
     name: WebKit ${{ matrix.safari }}${{ !matrix.required && ' (best effort)' || '' }}
     container: ${{ matrix.image }}
+    timeout-minutes: 10
     continue-on-error: ${{ !matrix.required }}
     steps:
       - uses: actions/checkout@v4

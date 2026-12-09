@@ -38,6 +38,13 @@ page.on("console", (m) => {
 });
 
 const results = [];
+page.setDefaultTimeout(15000);
+// A wedged browser must not hang CI: report what we have and fail.
+const watchdog = setTimeout(() => {
+  console.log("WATCHDOG: gave up after 5 minutes");
+  console.log("problems:\n  " + [...new Set(problems)].join("\n  "));
+  process.exit(1);
+}, 5 * 60 * 1000);
 async function step(name, fn) {
   try {
     await fn();
@@ -48,6 +55,7 @@ async function step(name, fn) {
   } catch (e) {
     results.push(`FAIL  ${name}: ${e.message.split("\n")[0]}`);
   }
+  console.log(results[results.length - 1]);
   await page.screenshot({ path: `${outDir}/${name}.png` }).catch(() => {});
 }
 
@@ -103,9 +111,9 @@ const feats = await page.evaluate(() => ({
   containerQueries: CSS.supports("container-type", "inline-size"),
   hasSelector: CSS.supports("selector(:has(a))"),
 }));
-console.log(results.join("\n"));
 console.log("features:", JSON.stringify(feats));
 console.log(problems.length ? "problems:\n  " + [...new Set(problems)].join("\n  ") : "problems: none");
+clearTimeout(watchdog);
 await browser.close();
 server.close();
 const failed = results.some((r) => r.startsWith("FAIL")) || problems.some((p) => p.startsWith("PAGEERROR"));
