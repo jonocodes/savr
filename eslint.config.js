@@ -26,6 +26,13 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+      // Lookbehind is a syntax error before Safari 16.4 and can't be
+      // compiled away, so one regex stops the app loading on older iPhones.
+      // See "Browser support" in the README.
+      'no-restricted-syntax': ['error', {
+        selector: 'Literal[regex.pattern=/\\(\\?<[=!]/]',
+        message: 'Regex lookbehind breaks Safari before 16.4 (see Browser support in the README). Use a capture group instead.',
+      }],
     },
   },
   {

@@ -207,6 +207,18 @@ function hardSplit(text: string, maxChars: number): string[] {
  * fit, else sentences, else whitespace-split runs. Paragraph breaks survive
  * reassembly via each piece's separatorBefore.
  */
+/**
+ * Split at the whitespace after sentence-ending punctuation, keeping the
+ * punctuation with its sentence. A capture group rather than a lookbehind,
+ * which Safari only parses from 16.4.
+ */
+function splitSentences(para: string): string[] {
+  const parts = para.split(/([.!?…])\s+/);
+  const sentences: string[] = [];
+  for (let i = 0; i < parts.length; i += 2) sentences.push(parts[i] + (parts[i + 1] ?? ""));
+  return sentences;
+}
+
 function toPieces(text: string, maxChars: number): Piece[] {
   const pieces: Piece[] = [];
   for (const raw of text.split(/\n\s*\n/)) {
@@ -217,7 +229,7 @@ function toPieces(text: string, maxChars: number): Piece[] {
       continue;
     }
     let separatorBefore = "\n\n";
-    for (const sentence of para.split(/(?<=[.!?…])\s+/)) {
+    for (const sentence of splitSentences(para)) {
       for (const part of hardSplit(sentence, maxChars)) {
         pieces.push({ text: part, separatorBefore });
         separatorBefore = " ";

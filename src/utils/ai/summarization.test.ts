@@ -378,6 +378,13 @@ describe("chunkText", () => {
     expect(chunks).toEqual(["First sentence here. Second one follows!", "Third is a question?"]);
   });
 
+  it("keeps closing punctuation, ellipses included, with its sentence", () => {
+    const sentences = ["Wait... what happened?!", "It ended…", "Then nothing."];
+    const chunks = chunkText(sentences.join("  "), 30, 0);
+
+    expect(chunks).toEqual(["Wait... what happened?!", "It ended… Then nothing."]);
+  });
+
   it("splits an over-long sentence at word boundaries", () => {
     const chunks = chunkText("aaaa bbbb cccc dddd eeee", 10, 0);
     expect(chunks).toEqual(["aaaa bbbb", "cccc dddd", "eeee"]);
