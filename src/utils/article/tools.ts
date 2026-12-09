@@ -14,6 +14,7 @@ import {
   getProxiedRequestsToday,
   probeProxy,
 } from "../net/proxyHealth";
+import { timeoutSignal } from "../net/timeoutSignal";
 
 /**
  * Whether the CORS proxy itself is working (#86). Fed by the governor below;
@@ -163,7 +164,7 @@ export async function fetchWithTimeout(url: string, timeoutMs: number = 5000): P
       async (requestUrl) => {
         const proxied = requestUrl !== url;
         if (proxied) countProxiedRequest(safeLocalStorage(), Date.now());
-        const response = await fetch(requestUrl, { signal: AbortSignal.timeout(timeoutMs) });
+        const response = await fetch(requestUrl, { signal: timeoutSignal(timeoutMs) });
         // Any status we can read came back through the proxy with CORS
         // headers, so the proxy is working (a 429 is handled by the breaker).
         if (proxied && response.status !== 429) proxyHealth.reportHealthy();

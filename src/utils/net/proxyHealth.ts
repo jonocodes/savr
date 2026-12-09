@@ -28,6 +28,7 @@
  */
 
 import type { TFunction } from "i18next";
+import { timeoutSignal } from "./timeoutSignal";
 
 export type ProbeOutcome = { ok: true; status?: number } | { ok: false; error: string };
 
@@ -77,7 +78,7 @@ async function attemptProbe(
     const response = await deps.fetch(url, {
       ...init,
       cache: "no-store",
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 5000),
+      signal: timeoutSignal(deps.timeoutMs ?? 5000),
     });
     // An opaque no-cors response always reports status 0; leave it out.
     return init.mode === "no-cors" ? { ok: true } : { ok: true, status: response.status };
