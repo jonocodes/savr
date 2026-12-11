@@ -283,6 +283,10 @@ To run one spec or forward Playwright filters:
 > npm run test:e2e:single -- tests/e2e/smoke.spec.ts
 > npm run test:e2e:single -- tests/e2e/main-page.spec.ts -g "should display"
 
+## Performance
+
+`just bench-startup`, `just bench-ingest` and `just bench-sync` measure a production build (time to show the article list, to save and open an article, and for a new device to list a synced library) on a simulated mid-range phone, and can compare two builds. CI keeps the startup bundle within a size budget. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#performance) for how they work and what keeps the app fast.
+
 # Security
 
 All content is stored locally on your device. Savr has no server side storage. This makes it so we don't need to host any data, and so it can more simply be hosted by you if you want.

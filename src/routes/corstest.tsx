@@ -1,7 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import CorsTestScreen from "~/components/CorsTestScreen";
+import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/corstest")({
-  component: CorsTestScreen,
+  component: lazyRouteComponent(() => import("~/components/CorsTestScreen")),
   ssr: false,
 });

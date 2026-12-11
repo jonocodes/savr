@@ -1,6 +1,7 @@
 import {
   createExtensionImageSource,
   createExtensionPageSource,
+  createExtensionDetector,
   probeExtension,
   dataUrlToBlob,
   extensionDownloaderLabel,
@@ -338,5 +339,48 @@ describe("createExtensionPageSource", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("createExtensionDetector", () => {
+  const found = { version: "1.2.3" };
+
+  function setup(answers: (typeof found | null)[]) {
+    let clock = 0;
+    const probe = jest.fn(async () => answers.shift() ?? null);
+    const detect = createExtensionDetector(probe, () => clock, 30_000);
+    return { probe, detect, advance: (ms: number) => (clock += ms) };
+  }
+
+  it("shares one probe between callers while it is pending", async () => {
+    const { probe, detect } = setup([found]);
+    const [a, b] = await Promise.all([detect(), detect()]);
+    expect(a).toEqual(found);
+    expect(b).toEqual(found);
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers a found extension", async () => {
+    const { probe, detect, advance } = setup([found]);
+    await detect();
+    advance(10 * 60_000);
+    expect(await detect()).toEqual(found);
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses a miss for a while, so a save right after the dialog's probe doesn't wait again", async () => {
+    const { probe, detect, advance } = setup([null, found]);
+    expect(await detect()).toBeNull();
+    advance(29_999);
+    expect(await detect()).toBeNull();
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again once a miss is old (the extension may have been installed since)", async () => {
+    const { probe, detect, advance } = setup([null, found]);
+    expect(await detect()).toBeNull();
+    advance(30_000);
+    expect(await detect()).toEqual(found);
+    expect(probe).toHaveBeenCalledTimes(2);
   });
 });

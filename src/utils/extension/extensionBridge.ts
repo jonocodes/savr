@@ -290,24 +290,42 @@ export function probeExtension(
   });
 }
 
-let detected: Promise<ExtensionInfo | null> | null = null;
+/** How long a "no extension" answer is reused before asking again. */
+export const EXTENSION_MISS_TTL_MS = 30_000;
 
 /**
- * `probeExtension` on this window, shared by callers: a found extension is
- * remembered for the page's lifetime; a miss is forgotten once settled, so
- * the next save asks again (the bridge may have arrived since — e.g. the
- * extension was installed with the app already open).
+ * Share one probe between callers. A found extension is remembered for the
+ * page's lifetime. A miss is reused for `missTtlMs`, then forgotten, so a
+ * later save asks again (the bridge may have arrived since — e.g. the
+ * extension was installed with the app already open). Without that window
+ * every save without the extension waited out a fresh probe, although the
+ * add dialog had just probed when it opened.
  */
-export function detectExtension(): Promise<ExtensionInfo | null> {
-  if (!detected) {
-    const probe = probeExtension();
-    detected = probe;
-    void probe.then((info) => {
-      if (!info && detected === probe) detected = null;
-    });
-  }
-  return detected;
+export function createExtensionDetector(
+  probe: () => Promise<ExtensionInfo | null>,
+  now: () => number = Date.now,
+  missTtlMs = EXTENSION_MISS_TTL_MS
+): () => Promise<ExtensionInfo | null> {
+  let detected: Promise<ExtensionInfo | null> | null = null;
+  let missedAt: number | null = null;
+  return () => {
+    if (detected && missedAt !== null && now() - missedAt >= missTtlMs) {
+      detected = null;
+      missedAt = null;
+    }
+    if (!detected) {
+      const current = probe();
+      detected = current;
+      void current.then((info) => {
+        if (!info && detected === current) missedAt = now();
+      });
+    }
+    return detected;
+  };
 }
+
+/** `probeExtension` on this window, shared by callers (see createExtensionDetector). */
+export const detectExtension = createExtensionDetector(() => probeExtension());
 
 /**
  * Ingest options for a URL save: the extension downloads the page and its

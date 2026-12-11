@@ -1,5 +1,5 @@
-import RemoteStorage from "remotestoragejs";
-import BaseClient from "remotestoragejs/release/types/baseclient";
+import type RemoteStorage from "remotestoragejs";
+import type BaseClient from "remotestoragejs/release/types/baseclient";
 import { db } from "../db";
 import { Article } from "../../../lib/src/models";
 // import extensionConnector from "./extensionConnector";
@@ -8,7 +8,11 @@ import { parseListing, reconcile, opFromChange, type Op } from "./reconciler";
 import { getSyncIntervalFromCookie } from "../cookies";
 import { trackSyncConnect } from "../telemetry";
 import { patchDisconnectKeepsLocalCache } from "./rsPatchDisconnect";
+import { patchSyncFetchesMetadataFirst } from "./rsPatchSyncPriority";
 import { listFiles } from "./listFiles";
+import { storedByteLength } from "./byteLength";
+import { createChangeBatcher } from "./changeBatcher";
+import { forEachConcurrently } from "../../../lib/src/concurrency";
 
 // Sync progress tracking
 export interface SyncProgress {
@@ -145,9 +149,33 @@ async function processArticleFile(
 
 
 
+// Remote change events are written to Dexie in short batches (see
+// changeBatcher.ts for why). Flushed before a reconcile reads Dexie, before a
+// getFile fallback writes the same slug, and when the page is hidden, so a
+// change isn't lost if the tab closes inside the window.
+const CHANGE_FLUSH_MS = 50;
+const changes = createChangeBatcher<Article>(async ({ puts, deletes }) => {
+  await db.transaction("rw", db.articles, async () => {
+    if (puts.length) await db.articles.bulkPut(puts);
+    if (deletes.length) await db.articles.bulkDelete(deletes);
+  });
+  for (const article of puts) emitDiagnostic("db-put", { slug: article.slug, source: "change-event" });
+  for (const slug of deletes) emitDiagnostic("db-delete", { slug, source: "change-event" });
+}, CHANGE_FLUSH_MS);
+const queueChange = (slug: string, article: Article | null) => changes.queue(slug, article);
+const flushChanges = () => changes.flush();
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => void flushChanges());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void flushChanges();
+  });
+}
+
 function initRemote() {
-  remotePrms = new Promise<RemoteStorage>((resolve) => {
-    const remoteStorage = new RemoteStorage({
+  // remotestoragejs is loaded on first use rather than in the startup bundle:
+  // the article list renders from Dexie and doesn't need it to paint.
+  remotePrms = import("remotestoragejs").then(({ default: RemoteStorageClass }) => new Promise<RemoteStorage>((resolve) => {
+    const remoteStorage = new RemoteStorageClass({
       logging: false,
       // Disable local (fireInitial) change events. By default RS fires a change event
       // for every locally-cached file on every `ready` event so the app can hydrate
@@ -160,6 +188,9 @@ function initRemote() {
     // Stop disconnect() from wiping RS's local IndexedDB cache (which would erase every
     // cached article body, PDF, image, and thumbnail). See rsPatchDisconnect for details.
     patchDisconnectKeepsLocalCache(remoteStorage);
+    // On a new device, fetch every article.json before the article bodies, so
+    // the list fills in long before the whole library has downloaded.
+    patchSyncFetchesMetadataFirst(remoteStorage);
     remoteStorage.setSyncInterval(getSyncIntervalFromCookie());
     remoteStorage.setApiKeys({
       googledrive: environmentConfig.apiKeys.googleDrive,
@@ -240,7 +271,10 @@ function initRemote() {
           })
         );
         const remoteSlugs = articleChecks.filter((s): s is string => s !== null);
-        const localSlugs = (await db.articles.toArray()).map((a) => a.slug);
+        // Diff against what change events have delivered, not what's still queued.
+        await flushChanges();
+        // Keys only: the diff needs slugs, not every article row.
+        const localSlugs = (await db.articles.toCollection().primaryKeys()) as string[];
         const ops = reconcile(localSlugs, remoteSlugs);
 
         // Nothing to do — clear the "connected" spinner and bail.
@@ -415,9 +449,7 @@ function initRemote() {
                 ? JSON.parse(rawData)
                 : rawData) as Article;
               if (article && article.slug) {
-                await db.articles.put(article);
-                emitDiagnostic("db-put", { slug: article.slug, source: "change-event" });
-                console.log(`  ✅ Inserted: ${article.slug}`);
+                queueChange(article.slug, article);
                 return;
               }
             } catch {
@@ -425,6 +457,8 @@ function initRemote() {
             }
           }
 
+          // Anything queued for this slug goes first, so this write is the latest.
+          await flushChanges();
           await processArticleFile(client, `saves/${op.slug}/article.json`, 0, "change-event");
           // Do NOT schedule a reconcile after a fetch op. RS fires change events before the
           // directory listing cache is fully committed, so a reconcile triggered shortly
@@ -437,8 +471,7 @@ function initRemote() {
           // delete event here is a genuine remote deletion. Trust newValue === undefined
           // directly — no cache check. (The old getFile(false) guard was firing on stale
           // pre-delete cache data and blocking every legitimate remote delete.)
-          await db.articles.delete(op.slug);
-          emitDiagnostic("db-delete", { slug: op.slug, source: "change-event" });
+          queueChange(op.slug, null);
         }
       } catch (err) {
         console.error("change handler error:", err);
@@ -448,7 +481,7 @@ function initRemote() {
       // and catches any missed ops. Never run after a fetch op (see comment above).
       scheduleReconcile(5000);
     });
-  });
+  }));
 
   return remotePrms;
 }
@@ -508,7 +541,8 @@ async function calculateTotalStorage(): Promise<{
     const allArticles = await db.articles.toArray();
     articles = allArticles.length;
 
-    for (const article of allArticles) {
+    // A few at a time: each backfill reads every file of an article.
+    await forEachConcurrently(allArticles, 4, async (article) => {
       if (article.sizeBytes != null && article.assetCount != null) {
         size += article.sizeBytes;
         files += article.assetCount;
@@ -528,7 +562,7 @@ async function calculateTotalStorage(): Promise<{
           console.warn(`Failed to backfill size for ${article.slug}:`, error);
         }
       }
-    }
+    });
   } catch (error) {
     console.error("Error calculating storage usage:", error);
   }
@@ -544,64 +578,36 @@ function formatBytes(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
+/**
+ * The size of every file stored for an article, from the local cache (no
+ * network). Files are read in parallel.
+ */
 async function calculateArticleStorageSize(articleSlug: string): Promise<{
   totalSize: number;
   files: { path: string; size: number }[];
 }> {
-  let totalSize = 0;
-  const files: { path: string; size: number }[] = [];
-
   try {
-    console.log("calculateArticleStorageSize: Starting for slug:", articleSlug);
     const store = await init();
-    if (store && store.client) {
-      try {
-        // Every file for this article, including subfolders like resources/
-        const articleFiles = await listFiles(store.client, `saves/${articleSlug}/`);
-        console.log("calculateArticleStorageSize: Got article files:", articleFiles);
-
-        for (const filePath of articleFiles) {
-          try {
-            const file = (await store.client.getFile(filePath, false)) as { data: string };
-            if (file && file.data) {
-              const fileSize = new Blob([file.data]).size;
-              files.push({ path: filePath, size: fileSize });
-              totalSize += fileSize;
-              console.log(
-                "calculateArticleStorageSize: Processed file",
-                filePath,
-                "size:",
-                fileSize
-              );
-            }
-          } catch (error) {
-            console.warn(
-              `calculateArticleStorageSize: Failed to get file size for ${filePath}:`,
-              error
-            );
-          }
+    if (!store?.client) return { totalSize: 0, files: [] };
+    const client = store.client;
+    const paths = await listFiles(client, `saves/${articleSlug}/`, false);
+    const sized = await Promise.all(
+      paths.map(async (path) => {
+        try {
+          const file = (await client.getFile(path, false)) as { data?: unknown } | null;
+          return file?.data ? { path, size: storedByteLength(file.data) } : null;
+        } catch (error) {
+          console.warn(`calculateArticleStorageSize: Failed to get file size for ${path}:`, error);
+          return null;
         }
-
-        console.log("calculateArticleStorageSize: Final result", {
-          slug: articleSlug,
-          totalSize,
-          fileCount: files.length,
-          files: files.map((f) => ({ path: f.path, size: f.size })),
-        });
-      } catch (error) {
-        console.warn(
-          "calculateArticleStorageSize: Failed to calculate article storage usage:",
-          error
-        );
-      }
-    } else {
-      console.warn("calculateArticleStorageSize: No store or client available");
-    }
+      })
+    );
+    const files = sized.filter((f): f is { path: string; size: number } => f !== null);
+    return { totalSize: files.reduce((sum, f) => sum + f.size, 0), files };
   } catch (error) {
     console.error("calculateArticleStorageSize: Error calculating article storage size:", error);
+    return { totalSize: 0, files: [] };
   }
-
-  return { totalSize, files };
 }
 
 async function deleteArticleStorage(articleSlug: string): Promise<{

@@ -197,7 +197,9 @@ it as **Deployed**, and saved articles record it in `ingestPlatform`. Where no
 build has run (dev server, Jest, Storybook) it is absent, and saved articles say
 `typescript/web (dev)`. `just test-build` runs a real build and checks that the
 timestamp made it into the bundle, and that the built `index.html` carries the
-Content-Security-Policy meta tag (`scripts/csp-build.test.mjs`). See `VITE_BUILD_TIMESTAMP` in
+Content-Security-Policy meta tag (`scripts/csp-build.test.mjs`), and that the
+startup bundle stays within budget (`scripts/bundle-budget.test.mjs`, see
+[Performance](#performance)). See `VITE_BUILD_TIMESTAMP` in
 [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) to pin it.
 
 ### Run Dev Server
@@ -205,6 +207,68 @@ Content-Security-Policy meta tag (`scripts/csp-build.test.mjs`). See `VITE_BUILD
 ```bash
 npm run dev
 ```
+
+## Performance
+
+Two benchmarks run against a production build, under a mid-range-phone
+profile (4x CPU slowdown), with no backend. Both take `--dist a,b` to compare
+builds, interleaving them run by run so machine load hits each equally:
+
+```bash
+just bench-startup --articles 300 --runs 9   # list with N seeded articles: fast network, and cold on ~4G
+just bench-ingest --images 12 --runs 5      # Save on a URL with N images behind a simulated proxy, then open it
+just bench-sync --articles 60 --runs 3      # New device connecting to an account with N articles: time until all are listed
+# e.g. against main: git worktree add /tmp/main main && (cd /tmp/main && npm ci && npx vite build)
+#                    node scripts/bench-startup.mjs --dist /tmp/main/dist,dist
+```
+
+Run them inside flox, with `LD_LIBRARY_PATH` unset in a paseo worktree (as for
+e2e). `PROFILE=save` or `PROFILE=open` makes `bench-ingest` print a CPU profile
+of that step (build with `--sourcemap` to map minified names back to source),
+and `BENCH_SYNC_TIMELINE=1` (or `=full`) makes `bench-sync` print the app's own
+sync event timeline (`window.__savrDiag`). `just test-build` guards the startup bundle in CI
+(`scripts/bundle-budget.test.mjs`): the entry chunk must stay under its gzipped
+budget, must not contain ingestion (Readability) or remotestoragejs, must still
+carry the UI strings, and the service worker must not precache the README
+screenshots.
+
+What keeps startup fast, so changes don't quietly undo it:
+
+- **Routes other than the list are lazy** (`lazyRouteComponent` in
+  `src/routes/`), as are ingestion (`loadIngestion` in `ArticleListScreen.tsx`)
+  and remotestoragejs (imported inside `initRemote`). Importing one of these
+  statically from the list's import graph pulls it back into the entry chunk.
+- **`package.json` `sideEffects`** lists the modules that must run for their side
+  effects (`src/i18n.ts`, CSS). Everything else may be tree-shaken, so a
+  side-effect-only import (`import "./x"`) of an unlisted module is silently
+  dropped from the build.
+- **List rows are cheap**: `ArticleItem` is memoized on the fields it shows
+  (`ROW_FIELDS`), mounts its menu on first open, and reads storage (thumbnail,
+  content check via the folder listing, never the body) only once it's near the
+  viewport. The first 30 rows paint at once; the rest follow in a transition.
+  The list screen has one live query; counts and reading-time sums are derived
+  from it, because every Dexie write re-runs every live query.
+- **Sync progress** re-renders only `SyncProgressBanner`, and the tab title only
+  `DocumentTitle`.
+- **Google Fonts** are preloaded in `index.html` and applied from `main.tsx`, so
+  the app never waits on a third-party stylesheet.
+- **Saving** downloads images four at a time (`IMAGE_DOWNLOAD_CONCURRENCY`),
+  keeps PNG/GIF images that already fit as downloaded instead of re-encoding
+  them, reuses a "no extension" probe answer for 30 s, writes `article.json`
+  once, and closes the dialog `SAVE_DONE_LINGER_MS` after the save.
+- **First sync on a new device**: `rsPatchSyncPriority.ts` makes
+  remotestoragejs collect and start `article.json` tasks before folders and
+  bodies (upstream goes in cache-key order, ~100 tasks per round), and remote
+  change events are written to Dexie in ~50 ms batches (`changeBatcher.ts`;
+  last event per slug wins, batches commit in order, flushed when the page is
+  hidden). The patch's unit test pins the
+  upstream `doTasks`/`collectDiffTasks` it replaces: re-check the patch when
+  upgrading remotestoragejs.
+- **Opening an article**: inlined images' base64 is set aside while DOMPurify
+  runs (`withInlineImagesSetAside` in `sanitize.ts`), the text-to-speech text
+  is extracted from a deferred copy, and a missing storage size is computed
+  only when the info drawer opens, from the local cache.
+- **Logging** trims the log with one range delete per write (no count).
 
 ## Fetch governor
 

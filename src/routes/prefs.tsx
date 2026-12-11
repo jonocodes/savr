@@ -1,5 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
-import PreferencesScreen from "~/components/PreferenceScreen";
+import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/prefs")({
   loader: async () => {
@@ -7,6 +6,6 @@ export const Route = createFileRoute("/prefs")({
 
     return data;
   },
-  component: PreferencesScreen,
+  component: lazyRouteComponent(() => import("~/components/PreferenceScreen")),
   ssr: false,
 });

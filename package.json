@@ -1,7 +1,10 @@
 {
   "name": "savr",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css",
+    "./src/i18n.ts"
+  ],
   "type": "module",
   "author": "Jono",
   "license": "GPL-3.0",

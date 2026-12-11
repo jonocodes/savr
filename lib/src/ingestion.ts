@@ -42,6 +42,10 @@ import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 import { convertToHtml, detectContentType } from "./contentType";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { t } from "./messages";
+import { forEachConcurrently } from "./concurrency";
+
+/** Images downloaded, resized and stored at once while saving an article. */
+const IMAGE_DOWNLOAD_CONCURRENCY = 4;
 
 export const maxDimensionImage = 1024;
 export const maxDimensionThumb = 256;
@@ -261,11 +265,19 @@ async function downloadAndResizeImages(
   let thumbnailPath: string | null = null;
   let thumbnailBlob: Blob | null = null;
   let maxArea = 0;
+  let thumbnailIndex = -1;
+  let started = 0;
 
-  for (const [url, localPath] of imageData) {
+  // Several images at a time: each is a network round trip (through the
+  // proxy or the extension) plus a decode/resize and a storage write, and
+  // one-by-one they dominated the save. Kept small so a page with many images
+  // doesn't flood the CORS proxy.
+  await forEachConcurrently(imageData, IMAGE_DOWNLOAD_CONCURRENCY, async (entry, index) => {
+    const [url, localPath, imgElement] = entry;
+    started += 1;
     sendMessage(
       percent,
-      t("downloadingImage", { current: successfulDownloads + 1, total: imageData.length })
+      t("downloadingImage", { current: started, total: imageData.length })
     );
 
     const ext = getImageExtensionFromUrl(url);
@@ -304,7 +316,6 @@ async function downloadAndResizeImages(
 
       const relativePath = outputFilePath.replace("saves/" + article.slug + "/", "");
 
-      const imgElement = imageData.find(([imgUrl]) => imgUrl === url)![2];
       imgElement.dataset.localPath = relativePath;
       imgElement.dataset.origSrc = url;
 
@@ -324,10 +335,12 @@ async function downloadAndResizeImages(
       percent = percent + step;
 
       // thumbnail: ignore small images; otherwise prefer the one with the
-      // most pixels (likely the highest quality).
+      // most pixels (likely the highest quality), the earliest on a tie —
+      // downloads finish in any order.
       const area = width * height;
-      if (area >= 5000 && area > maxArea) {
+      if (area >= 5000 && (area > maxArea || (area === maxArea && index < thumbnailIndex))) {
         maxArea = area;
+        thumbnailIndex = index;
         thumbnailPath = localPath;
         thumbnailBlob = blob;
       }
@@ -335,11 +348,8 @@ async function downloadAndResizeImages(
       console.error("THUMB error downloading and saving image", e);
       // Replace the dead <img> with a local placeholder so the saved article
       // never points at a remote URL (and never re-requests it on every read).
-      const entry = imageData.find(([imgUrl]) => imgUrl === url);
-      if (entry) {
-        const [, , imgElement, width, height] = entry;
-        applyImagePlaceholder(imgElement, url, width, height);
-      }
+      const [, , , width, height] = entry;
+      applyImagePlaceholder(imgElement, url, width, height);
       if (e instanceof ImageDownloadError) {
         attempts = e.attempts;
         sendMessage(null, t("imageFailedVia", { attempts: formatAttempts(attempts), url }));
@@ -356,14 +366,16 @@ async function downloadAndResizeImages(
       }
       recordLog("warn", "image", `Failed to download image: ${url}`, meta);
     }
-  }
+  });
 
-  if (thumbnailBlob !== null) {
+  // Assigned inside the tasks above, which TypeScript's narrowing can't see.
+  const thumbnail = thumbnailBlob as Blob | null;
+  if (thumbnail !== null) {
     const [url, localPath, img] = imageData.find(
       ([url, localPath]) => localPath === thumbnailPath
     )!;
 
-    const { blob: resizedBlob } = await resizeImage(thumbnailBlob, maxDimensionThumb);
+    const { blob: resizedBlob } = await resizeImage(thumbnail, maxDimensionThumb);
 
     const webpBlob = await convertToWebP(resizedBlob);
 
@@ -490,6 +502,14 @@ export async function finalizeSlug(
   }
 }
 
+/**
+ * Lossless formats kept as downloaded when they already fit: re-encoding one
+ * through a canvas at the same size can't make it smaller or better (and a
+ * GIF would lose its animation), but it cost a full decode and encode per
+ * image on the main thread. Lossy formats are still re-encoded at 0.8.
+ */
+const KEPT_WHEN_SMALL = new Set(["image/png", "image/gif"]);
+
 // Helper function to resize image to max dimension
 export async function resizeImage(
   blob: Blob,
@@ -500,6 +520,14 @@ export async function resizeImage(
     const objectUrl = URL.createObjectURL(blob);
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
+      if (
+        KEPT_WHEN_SMALL.has(blob.type) &&
+        img.width <= maxDimension &&
+        img.height <= maxDimension
+      ) {
+        resolve({ blob, width: img.width, height: img.height });
+        return;
+      }
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
 
@@ -648,6 +676,12 @@ export type IngestOptions = {
   imageSources?: ImageSource[];
   /** Lines recorded at the top of the fetch log (e.g. how the page was downloaded). */
   fetchLogPrelude?: string[];
+  /**
+   * Metadata the caller knows better than the HTML ingest (a URL save of a
+   * markdown file is `ingestSource: "url"`, `mimeType: "text/markdown"`).
+   * Applied before article.json is first written, so it's written once.
+   */
+  metadata?: Partial<Pick<Article, "ingestSource" | "mimeType">>;
 };
 
 export function readabilityToArticle(
@@ -749,6 +783,7 @@ export async function ingestHtml(
   options?: IngestOptions
 ): Promise<{ article: Article; successfulDownloads: number; totalImages: number }> {
   const [article, content] = readabilityToArticle(html, contentType, url, overrides);
+  Object.assign(article, options?.metadata);
   return persistArticle(storageClient, article, content, html, sendMessage, {
     ...options,
     startMessage: `readability finished for ${article.slug}`,
@@ -1264,6 +1299,9 @@ export async function ingestUrl(
       throw new Error(`Unsupported content type: ${contentTypeHeader}`);
     }
 
+    // Each ingest writes article.json once, already marked as a URL save.
+    const urlOptions: IngestOptions = { ...options, metadata: { ingestSource: "url", mimeType } };
+
     if (mimeType === "text/html") {
       const result = await ingestHtml(
         storageClient,
@@ -1272,7 +1310,7 @@ export async function ingestUrl(
         url,
         sendMessage,
         undefined,
-        options
+        urlOptions
       );
       article = result.article;
       successfulDownloads = result.successfulDownloads;
@@ -1291,7 +1329,7 @@ export async function ingestUrl(
         url,
         sendMessage,
         undefined,
-        options
+        urlOptions
       );
       article = result.article;
       successfulDownloads = result.successfulDownloads;
@@ -1304,8 +1342,6 @@ export async function ingestUrl(
       throw new Error(`No handler for content type ${contentTypeHeader}`);
     }
 
-    article.ingestSource = "url";
-    article.mimeType = mimeType;
   } catch (error) {
     console.error(error);
     recordLog("error", "ingest", `Failed to process article`, {
@@ -1316,13 +1352,6 @@ export async function ingestUrl(
     // (unsupported content type vs. proxy down vs. parse failure, etc.)
     throw error instanceof Error ? error : new Error(String(error));
   }
-
-  // Save article metadata with updated ingestSource="url" (overwrites the one saved by ingestHtml)
-  await storageClient?.storeFile(
-    "application/json",
-    getFilePathMetadata(article.slug),
-    JSON.stringify(article, null, 2)
-  );
 
   const imageMessage =
     totalImages > 0

@@ -12,7 +12,7 @@ import { PWARegister } from "~/components/PWARegister";
 import { SnackbarProvider } from "notistack";
 import { getThemeFromCookie, getEffectiveTheme, useSystemThemeListener } from "~/utils/cookies";
 import { createAppTheme } from "~/utils/ui/theme";
-import { useDocumentTitle } from "~/hooks/useDocumentTitle";
+import { DocumentTitle } from "~/hooks/useDocumentTitle";
 
 export const Route = createRootRoute({
   errorComponent: DefaultCatchBoundary,
@@ -114,9 +114,6 @@ function UrlPatternMatcher() {
 function RootComponent() {
   const [currentTheme, setCurrentTheme] = React.useState(getThemeFromCookie());
 
-  // Update document title with unread count
-  useDocumentTitle();
-
   // Listen for theme changes
   React.useEffect(() => {
     const handleThemeChange = () => {
@@ -146,6 +143,8 @@ function RootComponent() {
           <ThemeProvider theme={appTheme}>
             <CssBaseline enableColorScheme />
             <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
+              {/* Tab title with the unread count */}
+              <DocumentTitle />
               <Outlet />
               <TanStackRouterDevtools position="bottom-left" />
               <PWARegister />

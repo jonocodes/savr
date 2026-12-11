@@ -115,6 +115,7 @@ import {
 } from "~/utils/ai/connection";
 import { isPWAMode, isTouchOnlyDevice } from "~/utils/net/network";
 import { useLiveQuery } from "dexie-react-hooks";
+import { libraryStats } from "~/utils/article/libraryStats";
 import { db } from "~/utils/db";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import { useSnackbar } from "notistack";
@@ -362,25 +363,19 @@ export default function PreferencesScreen() {
   }, []);
   const navigate = useNavigate();
 
-  // Article count queries
-  const unreadCount = useLiveQuery(() => db.articles.where("state").equals("unread").count());
-  const archivedCount = useLiveQuery(() => db.articles.where("state").equals("archived").count());
+  // One live query for every count and reading-time total on this screen:
+  // each Dexie write (e.g. the size backfill below) re-runs every live query.
+  const stats = useLiveQuery(async () => libraryStats(await db.articles.toArray()));
+  const unreadCount = stats?.unreadCount;
+  const archivedCount = stats?.archivedCount;
+  const unreadWordCountSum = stats?.unreadWordCountSum;
+  const archivedWordCountSum = stats?.archivedWordCountSum;
+  const totalArticleCount = stats?.total;
 
   // Learned reading speed (re-renders when updated after a reading session).
   const readingWpm = useReadingWpm();
   const readingSpeedSampleCount = getReadingSpeedState().sampleCount;
 
-  // Read time sum queries
-  const unreadWordCountSum = useLiveQuery(async () => {
-    const unreadArticles = await db.articles.where("state").equals("unread").toArray();
-    return unreadArticles.reduce((sum, article) => sum + (article.wordCount || 0), 0);
-  });
-  const archivedWordCountSum = useLiveQuery(async () => {
-    const archivedArticles = await db.articles.where("state").equals("archived").toArray();
-    return archivedArticles.reduce((sum, article) => sum + (article.wordCount || 0), 0);
-  });
-
-  const totalArticleCount = useLiveQuery(() => db.articles.count());
 
   // Calculate storage usage
   React.useEffect(() => {

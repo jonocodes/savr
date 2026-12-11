@@ -387,10 +387,9 @@ export default function DiagnosticsScreen() {
     };
 
     remoteStorageClient.on("change", handleChange);
-    return () => {
-      // BaseClient doesn't expose removeEventListener for "change" reliably;
-      // unmount of the diagnostics screen is rare enough that we accept the leak.
-    };
+    // Each visit used to leave its listener behind, still re-rendering an
+    // unmounted screen on every change event during a sync.
+    return () => remoteStorageClient.removeEventListener("change", handleChange);
   }, [remoteStorageClient]);
 
   // Subscribe to app-side diagnostic events (db-put, db-delete, progress, handler entries)

@@ -3,6 +3,27 @@
 ## 2026-12-10
 
 - The Preferences bookmarklet works again. Since the Vite 8 upgrade, the minifier wrote its origin placeholder as a template literal, Savr no longer filled in its own address, and the bookmarklet opened a blank tab. The substitution now accepts any quote style and refuses to build a bookmarklet without the placeholder
+- Savr is faster to open, sync, save into, read and install. Measured with the new `just bench-startup`, `just bench-ingest` and `just bench-sync` on a simulated mid-range phone (4x CPU slowdown), against the previous build:
+
+  | | before | after |
+  |---|---|---|
+  | List with 300 articles shown | 1,269 ms | 634 ms (−50%) |
+  | …on a first visit over 4G | 2,009 ms | 1,067 ms (−47%) |
+  | New device: 60 synced articles listed | 9.0 s | 1.7 s (−81%) |
+  | New device: 200 synced articles listed | 47.3 s | 4.6 s (−90%) |
+  | Save a page with 12 images (slow proxy) | 7.5 s | 3.5 s (−54%) |
+  | Save a page with 40 images | 9.4 s | 3.6 s (−62%) |
+  | Open that 40-image article | 1,359 ms | 775 ms (−43%) |
+
+  What changed:
+  - Only the list ships in the startup bundle (474 → 286 KiB gzipped). The reader, Preferences, Diagnostics, Submit, the ingestion code and remotestoragejs load when first needed. CI now fails a build whose startup bundle is over budget or pulls them back in (`scripts/bundle-budget.test.mjs`)
+  - List rows are cheaper: each row renders again only when its own fields change, builds its menu on first open, and checks that the article's content exists from the folder listing instead of reading the whole article (images included) from storage. Rows read their thumbnail and content check only once they're near the screen, and the first 30 rows paint before the rest. The list and Preferences each run one database query instead of five, and sync progress no longer re-renders the whole list
+  - A new device lists a synced library before downloading it: remoteStorage now fetches every article's `article.json` before the article bodies (it used to go article by article, so the last one appeared when nearly everything had downloaded), and arriving articles are written to the local database in small batches instead of one by one, each of which re-ran the list's queries
+  - Opening a long article no longer runs the HTML sanitizer over every inlined image's bytes, and its storage size (for articles saved before sizes were stored) is worked out only when the info panel is opened, from the local cache, instead of re-reading every file on each open
+  - Google Fonts no longer hold up the first paint
+  - The offline cache no longer downloads the README screenshots on install (6 MB → 1.8 MB)
+  - Saving downloads images four at a time instead of one by one, keeps PNG and GIF images that are already small enough as downloaded instead of re-encoding them (GIFs now keep their animation), writes `article.json` once instead of twice, no longer waits 0.75 s on every save to look for the browser extension, and closes the dialog 0.3 s after the save instead of 1.5 s
+  - The Diagnostics screen no longer leaves a sync listener behind on each visit, and the app log is trimmed without counting it on every write
 
 ## 2026-12-08
 
