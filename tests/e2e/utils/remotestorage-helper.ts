@@ -203,11 +203,14 @@ export async function connectToRemoteStorage(
 }
 
 /**
- * Trigger a RemoteStorage sync and wait for it to complete.
+ * Pull from the server now and wait for it to complete.
  *
- * Uses RS's native sync mechanism (rs.sync.sync()) which fires change events for
- * updated files. The app's change handler writes to Dexie, which triggers useLiveQuery
- * to re-render. A 2s buffer after sync-done gives async change handlers time to finish.
+ * `rs.sync.sync()` alone only fetches nodes older than the sync interval (10 s),
+ * so right after another sync it queued nothing and the wait ran until the next
+ * periodic tick. Queueing the root folder makes RS re-check it (a conditional
+ * GET): a changed listing cascades to the changed files, whose change events
+ * the app writes to Dexie (coalesced for ~50 ms), then sync-done fires. A short
+ * buffer covers that last write and the re-render.
  */
 export async function triggerRemoteStorageSync(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -234,13 +237,13 @@ export async function triggerRemoteStorageSync(page: Page): Promise<void> {
           clearTimeout(timeout);
           rs.removeEventListener("sync-done", onSyncDone);
           console.log("[triggerRemoteStorageSync] sync-done received, waiting for change handlers");
-          // Buffer for async change handlers (processArticleFile + Dexie put) to complete
-          // before the caller checks the UI.
-          setTimeout(resolve, 2000);
+          // Buffer for the app's coalesced Dexie write (~50 ms) and the re-render.
+          setTimeout(resolve, 300);
         }
       };
 
       rs.on("sync-done", onSyncDone);
+      rs.sync.addTask("/savr/");
       rs.sync.sync();
     });
   });
@@ -293,8 +296,8 @@ export async function waitForOutgoingSync(page: Page, timeoutMs = 15000): Promis
           resolved = true;
           cleanup();
           console.log(`✅ Outgoing sync completed (sync-done event received)`);
-          // Add buffer to ensure server has fully processed
-          setTimeout(() => resolve(), 1500);
+          // sync-done fires once every PUT/DELETE has been answered by the server.
+          resolve();
         }
       };
 
@@ -303,16 +306,25 @@ export async function waitForOutgoingSync(page: Page, timeoutMs = 15000): Promis
 
       // Trigger a sync to push outgoing changes
       console.log("🔄 Triggering sync to push outgoing deletions/updates...");
-      try {
-        rs.sync.sync();
-      } catch (error) {
-        console.warn("Error triggering sync:", error);
-        if (!resolved) {
-          resolved = true;
-          cleanup();
-          resolve();
-        }
-      }
+      Promise.resolve(rs.sync.sync())
+        .then(() => {
+          // sync() has queued whatever was pending. Nothing queued means nothing
+          // to push: done now, rather than at the next periodic sync-done.
+          if (!resolved && !rs.sync.hasTasks()) {
+            resolved = true;
+            cleanup();
+            console.log("✅ Nothing to push");
+            resolve();
+          }
+        })
+        .catch((error: unknown) => {
+          console.warn("Error triggering sync:", error);
+          if (!resolved) {
+            resolved = true;
+            cleanup();
+            resolve();
+          }
+        });
     });
   }, timeoutMs);
 }
@@ -356,8 +368,13 @@ export async function waitForRemoteStorageSync(page: Page, timeout = 30000): Pro
               const db = (window as any).savrDb;
               if (!db) { setTimeout(checkDb, 200); return; }
               const count = await db.articles.count();
+              // The app's first reconcile after connecting has finished (it
+              // reports idle even when there was nothing to do): an empty
+              // account is synced, no need to wait out the 3 s fallback.
+              const diag = ((window as any).__savrDiag ?? []) as { category: string; data?: { isSyncing?: boolean } }[];
+              const reconciled = diag.some((e) => e.category === "progress" && e.data?.isSyncing === false);
 
-              if (count > 0 || timeSinceStart > 3000) {
+              if (count > 0 || reconciled || timeSinceStart > 3000) {
                 console.log(`RemoteStorage sync completed with ${count} articles after ${timeSinceStart}ms`);
                 resolve();
               } else {

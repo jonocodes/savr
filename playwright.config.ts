@@ -1,3 +1,4 @@
+import os from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 
 // Connect to Playwright server in Docker when PW_SERVER is set
@@ -24,7 +25,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 2 : 4,
+  /* Locally: half the cores, 2 to 6. Six keeps the suite at ~2.5 min on a
+   * 16-core machine without flaking; beyond that the single dev server and
+   * the CPU-throttled scroll specs become the limit. */
+  workers: process.env.CI ? 2 : Math.max(2, Math.min(6, Math.floor(os.availableParallelism() / 2))),
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: [["html", { open: "never" }], ["list"]],
   /* Global setup and teardown for test servers */
@@ -46,8 +50,9 @@ export default defineConfig({
     /* Take screenshot on failure */
     screenshot: "only-on-failure",
 
-    /* Record video on failure */
-    video: "retain-on-failure",
+    /* Record video on failure, in CI: recording every context costs CPU on
+       every test. Locally, rerun a failure with --video=on (or use the trace). */
+    video: process.env.CI ? "retain-on-failure" : "off",
   },
 
   /* Configure projects for major browsers */
