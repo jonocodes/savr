@@ -30,7 +30,7 @@ jobs:
         run: just test-workers
       - name: Extension release script tests
         run: just test-extension
-      - name: Build tests (real vite builds; build stamp, CSP)
+      - name: Build tests (real vite builds; build stamp, CSP, bundle budget)
         run: just test-build
       - name: Extension lint (AMO's unlisted rules)
         run: just lint-extension

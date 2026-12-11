@@ -67,9 +67,13 @@ class FakeCanvas {
     return { drawImage() {} };
   }
   toBlob(cb: (b: Blob) => void, type?: string) {
+    encodes++;
     cb(new Blob(["resized"], { type: type ?? "image/png" }));
   }
 }
+
+/** Canvas encodes so far (each is a full re-encode of an image). */
+let encodes = 0;
 
 const g = globalThis as Record<string, unknown>;
 const saved = { Image: g.Image, document: g.document };
@@ -161,6 +165,36 @@ describe("ingestHtml - image dimensions", () => {
 
     expect(content).toMatch(/<img[^>]*\swidth="1024"/);
     expect(content).toMatch(/<img[^>]*\sheight="4"/);
+  });
+
+  it("keeps a PNG that already fits as downloaded, without re-encoding it", async () => {
+    const png: ImageSource = {
+      label: "test source",
+      fetchImage: async () => new Blob(["png bytes"], { type: "image/png" }),
+    };
+    encodes = 0;
+
+    const content = await ingestAndReadContent(png);
+
+    expect(encodes).toBe(0);
+    expect(content).toMatch(/<img[^>]*\swidth="80"/);
+    expect(content).toMatch(/<img[^>]*\sheight="60"/);
+  });
+
+  it("still re-encodes a PNG that is too large, and any JPEG", async () => {
+    const png: ImageSource = {
+      label: "test source",
+      fetchImage: async () => new Blob(["png bytes"], { type: "image/png" }),
+    };
+    naturalSize = { width: 3000, height: 13 };
+    encodes = 0;
+    await ingestAndReadContent(png);
+    expect(encodes).toBe(1);
+
+    naturalSize = { width: 80, height: 60 };
+    encodes = 0;
+    await ingestAndReadContent(servingSource);
+    expect(encodes).toBe(1);
   });
 
   it("claims no dimensions for an image that failed to download", async () => {

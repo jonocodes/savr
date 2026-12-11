@@ -65,4 +65,6 @@ const ArticleComponent: React.FC<ArticleComponentProps> = ({ html, fontSize, fon
   );
 };
 
-export default ArticleComponent;
+// Memoized: the reader re-renders on every progress save and header toggle,
+// and none of those change what this renders.
+export default React.memo(ArticleComponent);

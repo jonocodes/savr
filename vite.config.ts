@@ -281,6 +281,11 @@ export default defineConfig(({ command, mode }) => {
         },
         workbox: {
           globPatterns: ["**/*.{js,css,html,ico,png,svg,webp}"],
+          // Not app assets: README/manifest screenshots (~4.5 MB; the browser
+          // fetches the manifest one itself when it shows an install prompt)
+          // and, in production, the dev build's icons. Precaching them made a
+          // first visit download ~6 MB in the background.
+          globIgnores: ["**/node_modules/**", "screenshots/**", ...(isDebug ? [] : ["dev/**"])],
           // /extension/firefox.xpi is a Netlify redirect to the signed add-on;
           // the app-shell fallback would otherwise swallow that navigation.
           navigateFallbackDenylist: [/^\/extension\//],

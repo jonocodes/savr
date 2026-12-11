@@ -39,6 +39,7 @@ import {
 } from "~/utils/ai/summarization";
 import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
 import { db } from "~/utils/db";
+import { SAVE_DONE_LINGER_MS } from "~/utils/ui/saveFeedback";
 import { normalizeUrl } from "~/utils/net/url";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import ProxyHealthBanner from "./ProxyHealthBanner";
@@ -153,13 +154,6 @@ export default function SubmitScreen() {
         trackCapture("paste");
         console.log("Article saved to IndexedDB successfully");
 
-        // Verify the article was actually saved
-        const savedArticle = await db.articles.get(article.slug);
-        console.log("Retrieved saved article from IndexedDB:", savedArticle);
-
-        // Force a database refresh by triggering a re-query
-        await db.articles.toArray();
-
         // enqueueSnackbar(`Article saved successfully! Slug: ${article.slug}`, {
         //   variant: "success",
         // });
@@ -188,7 +182,7 @@ export default function SubmitScreen() {
             // Navigate to the article list page
             navigate({ to: "/" });
           }
-        }, 1500);
+        }, SAVE_DONE_LINGER_MS);
       } catch (error) {
         console.error(error);
         recordLog("error", "ingest", "Failed to save pasted content", {
@@ -252,7 +246,7 @@ export default function SubmitScreen() {
             setIngestPercent(0);
             setUploadedFileName(null);
             navigate({ to: "/" });
-          }, 1500);
+          }, SAVE_DONE_LINGER_MS);
         } catch (error) {
           console.error("Error ingesting PDF:", error);
           recordLog("error", "ingest", "Failed to ingest PDF file", {
@@ -302,7 +296,7 @@ export default function SubmitScreen() {
             setIngestPercent(0);
             setUploadedFileName(null);
             navigate({ to: "/" });
-          }, 1500);
+          }, SAVE_DONE_LINGER_MS);
         } catch (error) {
           console.error("Error ingesting image:", error);
           recordLog("error", "ingest", "Failed to ingest image file", {

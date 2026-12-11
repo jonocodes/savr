@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo } from "react";
+import React, { useEffect, useState, useRef, useMemo, useDeferredValue } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import ReactMarkdown from "react-markdown";
@@ -182,16 +182,20 @@ export default function ArticleScreen(_props: Props) {
   const storageRef = useRef(storage);
   storageRef.current = storage;
 
-  // Extract plain text from HTML content for TTS
+  // Extract plain text from HTML content for TTS. It's a second full parse of
+  // the article (images inlined), so it runs off a deferred copy of the
+  // content: the article paints first and the text follows in a background
+  // render. Neither TTS nor the reading-speed estimate needs it sooner.
+  const deferredContent = useDeferredValue(content);
   const articleText = useMemo(() => {
-    if (!content) return "";
+    if (!deferredContent) return "";
     const parser = new DOMParser();
-    const doc = parser.parseFromString(content, "text/html");
+    const doc = parser.parseFromString(deferredContent, "text/html");
     // Remove script and style elements
     doc.querySelectorAll("script, style, noscript").forEach((el) => el.remove());
     // Get text content
     return doc.body?.textContent?.trim() || "";
-  }, [content]);
+  }, [deferredContent]);
 
   // Word count of the article body, used to convert reading progress into the
   // number of words actually read for the adaptive reading-speed estimate.
@@ -778,17 +782,18 @@ export default function ArticleScreen(_props: Props) {
     };
   }, [articleLoaded, mimeType, viewMode, slug, storage.client]);
 
-  // Calculate storage size on demand for articles ingested before size info
-  // was persisted. Independent of content loading and view mode.
+  // Calculate storage size for articles ingested before size info was
+  // persisted — only when the info drawer that shows it is open: it reads
+  // every file the article has.
   const sizeKnown = liveArticle?.sizeBytes != null && liveArticle?.assetCount != null;
   useEffect(() => {
-    if (!articleLoaded || sizeKnown) return;
+    if (!articleLoaded || sizeKnown || !infoDrawerOpen || storageSize) return;
     calculateArticleStorageSize(slug)
       .then(setStorageSize)
       .catch((error) => {
         console.error("Failed to calculate storage size:", error);
       });
-  }, [articleLoaded, sizeKnown, slug]);
+  }, [articleLoaded, sizeKnown, slug, infoDrawerOpen, storageSize]);
 
   // Restore the reading position exactly once, when content first becomes
   // available. Marked done immediately (even when there is nothing to restore)

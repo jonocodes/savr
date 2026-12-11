@@ -9,6 +9,9 @@ jest.mock("~/config/environment", () => ({
 
 const add = jest.fn();
 const count = jest.fn().mockResolvedValue(0);
+const deleteRange = jest.fn().mockResolvedValue(0);
+const belowOrEqual = jest.fn(() => ({ delete: deleteRange }));
+const where = jest.fn(() => ({ belowOrEqual }));
 
 jest.mock("~/utils/db", () => ({
   db: {
@@ -16,6 +19,7 @@ jest.mock("~/utils/db", () => ({
     logs: {
       add,
       count,
+      where,
       orderBy: jest.fn(),
       bulkDelete: jest.fn(),
     },
@@ -50,6 +54,19 @@ afterEach(() => {
 });
 
 describe("recordLog", () => {
+  it("keeps the newest 500 entries with one range delete, without counting the table", async () => {
+    installLocalStorage();
+    add.mockResolvedValueOnce(1234);
+
+    recordLog("info", "image", "Downloaded image");
+    await flush();
+
+    expect(where).toHaveBeenCalledWith("id");
+    expect(belowOrEqual).toHaveBeenCalledWith(734);
+    expect(deleteRange).toHaveBeenCalled();
+    expect(count).not.toHaveBeenCalled();
+  });
+
   it("masks a proxy token in the message and in nested meta", async () => {
     installLocalStorage({ [CORS_PROXY_STORAGE_KEY]: PROXY });
     const requestUrl = `${PROXY}${encodeURIComponent("https://example.com/a?apikey=SECRET")}`;

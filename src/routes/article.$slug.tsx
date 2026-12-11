@@ -1,7 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import ArticleScreen from "../components/ArticleScreen";
+import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/article/$slug")({
-  component: ArticleScreen,
+  component: lazyRouteComponent(() => import("../components/ArticleScreen")),
   ssr: false,
 });

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { getAppLanguage } from "../i18n";
 
 export interface TTSState {
@@ -543,7 +543,9 @@ export function useTextToSpeech(text: string): [TTSState, TTSControls] {
   }, []);
 
   // Calculate progress percentage and time estimates
-  const wordCount = countWords(text);
+  // Memoized: the hook re-renders on every playback tick, and this splits the
+  // whole article.
+  const wordCount = useMemo(() => countWords(text), [text]);
   const totalTime = wordCount > 0 ? (wordCount / WORDS_PER_MINUTE_BASE) * 60 / rate : 0;
   const currentTime = Math.min(elapsedTime, totalTime);
   const progress = totalTime > 0 ? (currentTime / totalTime) * 100 : 0;

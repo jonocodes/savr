@@ -54,21 +54,17 @@ export function recordLog(
 ): void {
   void db
     .transaction("rw", db.logs, async () => {
-      await db.logs.add({
+      const id = await db.logs.add({
         timestamp: new Date().toISOString(),
         level,
         category,
         message: maskCorsProxyInText(message),
         meta: maskMeta(meta),
       });
-      const count = await db.logs.count();
-      if (count > MAX_LOG_ENTRIES) {
-        const excess = await db.logs
-          .orderBy("id")
-          .limit(count - MAX_LOG_ENTRIES)
-          .toArray();
-        await db.logs.bulkDelete(excess.map((entry) => entry.id!));
-      }
+      // Ids only grow, so the newest MAX_LOG_ENTRIES are the ids above
+      // id - MAX_LOG_ENTRIES: one range delete instead of counting the table
+      // and reading the oldest rows on every write.
+      if (id !== undefined) await db.logs.where("id").belowOrEqual(id - MAX_LOG_ENTRIES).delete();
     })
     .catch(() => {
       // Ignore: logging is diagnostic and must not disrupt the caller.

@@ -18,3 +18,12 @@ export function useDocumentTitle() {
     }
   }, [unreadCount]);
 }
+
+/**
+ * Renders nothing; keeps the tab title's unread count current. A leaf
+ * component, so a count change re-renders only this, not whatever hosts it.
+ */
+export function DocumentTitle(): null {
+  useDocumentTitle();
+  return null;
+}

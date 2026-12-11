@@ -1,7 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import SubmitScreen from "~/components/SubmitScreen";
+import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/submit")({
-  component: SubmitScreen,
+  component: lazyRouteComponent(() => import("~/components/SubmitScreen")),
   ssr: false,
 });

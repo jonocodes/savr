@@ -6,7 +6,8 @@
     <link rel="stylesheet" href="/web.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Lato:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" />
+    <!-- Fetched early but applied from main.tsx, so the app never waits on a third-party stylesheet to start. -->
+    <link rel="preload" as="style" data-savr-fonts href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Lato:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Savr - Save Articles for Reading</title>
   </head>

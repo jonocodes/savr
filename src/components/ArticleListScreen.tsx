@@ -43,7 +43,12 @@ import {
   Close as CloseIcon,
 } from "@mui/icons-material";
 import { db } from "~/utils/db";
-import { ingestUrl, ingestHtml, ingestRaw, type IngestOptions } from "../../lib/src/ingestion";
+import { SAVE_DONE_LINGER_MS } from "~/utils/ui/saveFeedback";
+import type { IngestOptions } from "../../lib/src/ingestion";
+
+// Ingestion (Readability, image processing, markdown/PDF handling) is only
+// needed once the user saves something, so it stays out of the startup bundle.
+const loadIngestion = () => import("../../lib/src/ingestion");
 import {
   createExtensionImageSource,
   detectExtension,
@@ -63,10 +68,11 @@ import { proxyProblemSummary } from "~/utils/net/proxyHealth";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import { useSyncStatus } from "./SyncStatusProvider";
 import { useLiveQuery } from "dexie-react-hooks";
+import { libraryStats } from "~/utils/article/libraryStats";
 import { Article } from "../../lib/src/models";
 import { useSnackbar } from "notistack";
 import { isDebugMode } from "~/config/environment";
-import { generateInfoForCard, formatReadTime, getFilePathContent, getFilePathPdf, getFilePathImage, mimeToExt } from "../../lib/src/lib";
+import { generateInfoForCard, formatReadTime, mimeToExt } from "../../lib/src/lib";
 import { useReadingWpm, bootstrapReadingSpeedIfUnseeded } from "../utils/readingSpeed";
 import { getAfterExternalSaveFromCookie } from "~/utils/cookies";
 import { AFTER_EXTERNAL_SAVE_ACTIONS, AfterExternalSaveAction } from "~/utils/cookies";
@@ -87,6 +93,12 @@ import {
 } from "~/utils/net/delivery";
 
 import { keyframes } from "@mui/material/styles";
+
+const pulse = keyframes`
+  0% { transform: translateX(0) scale(1); opacity: 1; }
+  50% { transform: translateX(10px) scale(1.2); opacity: 0.7; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+`;
 
 // Payload delivered by a site-specific bookmarklet via postMessage({action:"savr-raw", ...}).
 type RawIngestPayload = {
@@ -157,13 +169,84 @@ const sampleArticleUrls = [
   "https://cdn.jsdelivr.net/gh/jonocodes/stashcast@main/docs/header-transparent.png",
 ];
 
-function ArticleItem({ article }: { article: Article }) {
+/** Rows rendered in the first paint; the rest follow in a transition. */
+const INITIAL_ROWS = 30;
+
+/** The article fields a list row shows or acts on; a row re-renders only when one changes. */
+const ROW_FIELDS = [
+  "slug",
+  "title",
+  "url",
+  "state",
+  "author",
+  "publishedDate",
+  "mimeType",
+  "wordCount",
+  "progress",
+  "favorite",
+] as const satisfies readonly (keyof Article)[];
+
+function sameRow(
+  prev: { article: Article; readingWpm: number },
+  next: { article: Article; readingWpm: number }
+): boolean {
+  return (
+    prev.readingWpm === next.readingWpm &&
+    ROW_FIELDS.every((field) => prev.article[field] === next.article[field])
+  );
+}
+
+/**
+ * True once `ref`'s element has come within `margin` of the viewport (and from
+ * then on). Rows use it to put off their storage reads until they're needed.
+ */
+function useNearViewport(ref: React.RefObject<Element | null>, margin = "800px"): boolean {
+  // Without IntersectionObserver (old browsers, jsdom), load everything up front.
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const element = ref.current;
+    if (near || !element) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: margin }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, margin, near]);
+  return near;
+}
+
+/** The file holding an article's readable content, by type. */
+function contentFileName(article: Article): string {
+  if (article.mimeType === "application/pdf") return "document.pdf";
+  if (article.mimeType?.startsWith("image/")) {
+    return `image.${mimeToExt[article.mimeType] || "jpg"}`;
+  }
+  return "index.html";
+}
+
+const ArticleItem = React.memo(function ArticleItem({
+  article,
+  readingWpm,
+}: {
+  article: Article;
+  readingWpm: number;
+}) {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const readingWpm = useReadingWpm();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  // The menu is mounted on first open and kept, so a long list doesn't pay for
+  // a closed Menu per row.
+  const [menuMounted, setMenuMounted] = useState(false);
   const [thumbnailSrc, setThumbnailSrc] = useState<string>("/static/article_bw.webp");
   const [contentExists, setContentExists] = useState<boolean>(true);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const nearViewport = useNearViewport(rowRef);
 
   const storage = useRemoteStorage();
 
@@ -180,41 +263,39 @@ function ArticleItem({ article }: { article: Article }) {
       }
     };
 
-    // TODO: load these lazily perhaps so it does not grind to a halt
-
+    if (!nearViewport) return;
     loadThumbnailData();
-  }, [article.slug]);
+  }, [article.slug, nearViewport]);
 
   useEffect(() => {
-    const checkContentExists = async () => {
-      if (!storage.client) return;
-
+    if (!nearViewport || !storage.client) return;
+    const client = storage.client;
+    let cancelled = false;
+    // The article folder's cached listing says whether the content file is
+    // there, without reading the file itself (an HTML body with inlined
+    // images, or a whole PDF). maxAge: false = local cache only, which
+    // includes writes not yet uploaded; no network request per row.
+    (async () => {
       try {
-        // Check the appropriate file based on mimeType
-        let contentPath: string;
-        if (article.mimeType === "application/pdf") {
-          contentPath = getFilePathPdf(article.slug);
-        } else if (article.mimeType?.startsWith("image/")) {
-          const extension = mimeToExt[article.mimeType] || "jpg";
-          contentPath = getFilePathImage(article.slug, extension);
-        } else {
-          contentPath = getFilePathContent(article.slug);
-        }
-        // maxAge: false = local cache only; without it every rendered row
-        // fires a network GET against the RemoteStorage server.
-        const file = (await storage.client.getFile(contentPath, false)) as { data: string | ArrayBuffer } | null;
-        setContentExists(!!(file && file.data));
+        const listing = (await client.getListing(`saves/${article.slug}/`, false)) as Record<
+          string,
+          unknown
+        > | null;
+        if (!cancelled) setContentExists(!!listing && contentFileName(article) in listing);
       } catch (error) {
         console.warn(`Failed to check content for ${article.slug}:`, error);
-        setContentExists(false);
+        if (!cancelled) setContentExists(false);
       }
+    })();
+    return () => {
+      cancelled = true;
     };
-
-    checkContentExists();
-  }, [article.slug, article.mimeType, storage.client]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- article is read only for its slug and mimeType
+  }, [article.slug, article.mimeType, storage.client, nearViewport]);
 
   const openMenu = (event: React.MouseEvent<HTMLElement>) => {
     event.stopPropagation(); // Prevent the ListItem click from firing
+    setMenuMounted(true);
     setAnchorEl(event.currentTarget);
   };
 
@@ -288,6 +369,7 @@ function ArticleItem({ article }: { article: Article }) {
 
   return (
     <ListItem
+      ref={rowRef}
       sx={{
         // borderBottom: "1px solid",
         // borderColor: "divider",
@@ -298,6 +380,9 @@ function ArticleItem({ article }: { article: Article }) {
         paddingRight: 1,
         marginBottom: 0.5,
         alignItems: "flex-start",
+        // Skip style/layout/paint for rows far off screen (a row is ~116px).
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 116px",
       }}
       onClick={() => navigate({ to: "/article/$slug", params: { slug: article.slug } })}
     >
@@ -344,6 +429,7 @@ function ArticleItem({ article }: { article: Article }) {
       <IconButton onClick={openMenu} data-testid="article-menu-button">
         <MoreVertIcon />
       </IconButton>
+      {menuMounted && (
       <Menu
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
@@ -388,7 +474,72 @@ function ArticleItem({ article }: { article: Article }) {
           {t("list.deleteAction")}
         </MenuItem>
       </Menu>
+      )}
     </ListItem>
+  );
+}, sameRow);
+
+/**
+ * Sync progress, in its own component: progress ticks (one per article while
+ * syncing) re-render this banner, not the whole list screen.
+ */
+function SyncProgressBanner() {
+  const { t } = useTranslation();
+  const syncProgress = useSyncProgress();
+  if (!syncProgress.isSyncing) return null;
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 1.5,
+        display: "flex",
+        flexDirection: "column",
+        gap: 1,
+        backgroundColor: "info.light",
+        color: "info.contrastText",
+      }}
+    >
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <CircularProgress size={20} sx={{ color: "info.contrastText" }} />
+        <Typography variant="body2">
+          {syncProgress.totalArticles === 0 ? (
+            // During RemoteStorage sync phase (downloading to cache)
+            syncProgress.phase === "initial" ? (
+              t("list.preparingToSync")
+            ) : (
+              t("list.syncing")
+            )
+          ) : (
+            // During article processing phase (we know the count)
+            syncProgress.phase === "initial" ? (
+              t("list.initialSyncProgress", {
+                processed: syncProgress.processedArticles,
+                total: syncProgress.totalArticles,
+              })
+            ) : (
+              t("list.syncingProgress", {
+                processed: syncProgress.processedArticles,
+                total: syncProgress.totalArticles,
+              })
+            )
+          )}
+        </Typography>
+      </Box>
+      <LinearProgress
+        variant={syncProgress.totalArticles > 0 ? "determinate" : "indeterminate"}
+        value={
+          syncProgress.totalArticles > 0
+            ? (syncProgress.processedArticles / syncProgress.totalArticles) * 100
+            : undefined
+        }
+        sx={{
+          backgroundColor: "rgba(255, 255, 255, 0.3)",
+          "& .MuiLinearProgress-bar": {
+            backgroundColor: "info.contrastText",
+          },
+        }}
+      />
+    </Paper>
   );
 }
 
@@ -464,20 +615,16 @@ export default function ArticleListScreen() {
     setDialogVisible(true);
   }, []);
 
-  const articles = useLiveQuery(() => {
-    console.log("useLiveQuery triggered - fetching articles from IndexedDB");
-    return db.articles.orderBy("ingestDate").reverse().toArray();
-  });
+  // One live query for the whole list. The per-state counts and reading-time
+  // sums are derived from it below, rather than re-queried: each Dexie write
+  // (one per article during a sync) re-runs every live query.
+  const articles = useLiveQuery(() => db.articles.orderBy("ingestDate").reverse().toArray());
 
-  // Count unread articles for the button label
-  const unreadCount = useLiveQuery(() => {
-    return db.articles.where("state").equals("unread").count();
-  });
-
-  // Count archived articles for the button label
-  const archivedCount = useLiveQuery(() => {
-    return db.articles.where("state").equals("archived").count();
-  });
+  const stats = React.useMemo(() => (articles ? libraryStats(articles) : undefined), [articles]);
+  const unreadCount = stats?.unreadCount;
+  const archivedCount = stats?.archivedCount;
+  const unreadWordCountSum = stats?.unreadWordCountSum;
+  const archivedWordCountSum = stats?.archivedWordCountSum;
 
   // Learned reading speed (re-renders when updated after a reading session).
   const readingWpm = useReadingWpm();
@@ -491,15 +638,6 @@ export default function ArticleListScreen() {
     bootstrapReadingSpeedIfUnseeded(articles.map((a) => a.readingWpm));
   }, [articles]);
 
-  // Read time sum queries
-  const unreadWordCountSum = useLiveQuery(async () => {
-    const unreadArticles = await db.articles.where("state").equals("unread").toArray();
-    return unreadArticles.reduce((sum, article) => sum + (article.wordCount || 0), 0);
-  });
-  const archivedWordCountSum = useLiveQuery(async () => {
-    const archivedArticles = await db.articles.where("state").equals("archived").toArray();
-    return archivedArticles.reduce((sum, article) => sum + (article.wordCount || 0), 0);
-  });
 
   const [filter, setFilter] = useState<"unread" | "archived">("unread");
   const [query, setQuery] = useState<string>("");
@@ -511,7 +649,6 @@ export default function ArticleListScreen() {
   const { client, remoteStorage } = useRemoteStorage();
   const { enqueueSnackbar } = useSnackbar();
   useSyncStatus();
-  const syncProgress = useSyncProgress();
   const { pendingFailureReport, reportFailure, dismissFailureReport } = useFailureReport();
 
   // Track if we've shown the initial load message
@@ -619,7 +756,7 @@ export default function ArticleListScreen() {
     const processMessage = async (html: string, msgUrl: string, extension: ExtensionInfo | null) => {
       setIngestStatus(t("list.ingesting"));
       setIngestPercent(10);
-      const { article } = await ingestHtml(
+      const { article } = await (await loadIngestion()).ingestHtml(
         client,
         html,
         "text/html",
@@ -665,7 +802,7 @@ export default function ArticleListScreen() {
         } else {
           setIngestStatus(null);
         }
-      }, 1500);
+      }, SAVE_DONE_LINGER_MS);
     };
 
     // If a message arrived while client was still null (previous effect run), process it now.
@@ -759,7 +896,7 @@ export default function ArticleListScreen() {
       setIngestStatus(t("list.ingesting"));
       setIngestPercent(10);
 
-      const { article } = await ingestRaw(
+      const { article } = await (await loadIngestion()).ingestRaw(
         client,
         {
           content: payload.content,
@@ -801,7 +938,7 @@ export default function ArticleListScreen() {
         } else {
           setIngestStatus(null);
         }
-      }, 1500);
+      }, SAVE_DONE_LINGER_MS);
     };
 
     // If a payload arrived while client was still null, process it now.
@@ -908,7 +1045,7 @@ export default function ArticleListScreen() {
         // ?saveUrl= auto-submit may still be waiting on it.
         const extensionInfo = await detectExtension();
         let pageDownloader = "";
-        const article = await ingestUrl(
+        const article = await (await loadIngestion()).ingestUrl(
           client,
           targetUrl,
           (percent: number | null, message: string | null) => {
@@ -930,13 +1067,6 @@ export default function ArticleListScreen() {
         await db.articles.put(article);
         trackCapture(pageDownloader.startsWith("extension") ? "url-extension" : "url");
         console.log("Article saved to IndexedDB successfully");
-
-        // Verify the article was actually saved
-        const savedArticle = await db.articles.get(article.slug);
-        console.log("Retrieved saved article from IndexedDB:", savedArticle);
-
-        // Force a database refresh by triggering a re-query
-        await db.articles.toArray();
 
         // enqueueSnackbar(`Article saved successfully! Slug: ${article.slug}`, {
         //   variant: "success",
@@ -962,7 +1092,7 @@ export default function ArticleListScreen() {
             // If "show-list", just clear the status
             setIngestStatus(null);
           }
-        }, 1500);
+        }, SAVE_DONE_LINGER_MS);
       } catch (error) {
         console.error(error);
         trackCaptureFailed();
@@ -1070,21 +1200,33 @@ export default function ArticleListScreen() {
   }, []);
 
   const q = query.trim().toLowerCase();
-  const filteredArticles = (articles ?? [])
-    .filter((article) => article.state === filter)
-    .filter(
-      (article) =>
-        !q ||
-        [article.title, article.author, article.publication, article.summary].some((field) =>
-          field?.toLowerCase().includes(q),
+  const filteredArticles = React.useMemo(
+    () =>
+      (articles ?? [])
+        .filter((article) => article.state === filter)
+        .filter(
+          (article) =>
+            !q ||
+            [article.title, article.author, article.publication, article.summary].some((field) =>
+              field?.toLowerCase().includes(q),
+            ),
         ),
-    );
+    [articles, filter, q]
+  );
 
-  const pulse = keyframes`
-    0% { transform: translateX(0) scale(1); opacity: 1; }
-    50% { transform: translateX(10px) scale(1.2); opacity: 0.7; }
-    100% { transform: translateX(0) scale(1); opacity: 1; }
-  `;
+  // Paint the first screenful of rows straight away and the rest in a
+  // low-priority transition right after, so a long library doesn't hold up
+  // the first paint (React yields to input while rendering the remainder).
+  const [rowLimit, setRowLimit] = useState(INITIAL_ROWS);
+  useEffect(() => {
+    if (rowLimit >= filteredArticles.length) return;
+    const frame = requestAnimationFrame(() => {
+      React.startTransition(() => setRowLimit(Number.POSITIVE_INFINITY));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [rowLimit, filteredArticles.length]);
+  const visibleArticles =
+    rowLimit >= filteredArticles.length ? filteredArticles : filteredArticles.slice(0, rowLimit);
 
   return (
     <Box sx={{ flexGrow: 1, backgroundColor: "background.default" }}>
@@ -1178,60 +1320,7 @@ export default function ArticleListScreen() {
       </Paper>
 
       {/* Sync Progress Indicator */}
-      {syncProgress.isSyncing && (
-        <Paper
-          elevation={2}
-          sx={{
-            p: 1.5,
-            display: "flex",
-            flexDirection: "column",
-            gap: 1,
-            backgroundColor: "info.light",
-            color: "info.contrastText",
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <CircularProgress size={20} sx={{ color: "info.contrastText" }} />
-            <Typography variant="body2">
-              {syncProgress.totalArticles === 0 ? (
-                // During RemoteStorage sync phase (downloading to cache)
-                syncProgress.phase === "initial" ? (
-                  t("list.preparingToSync")
-                ) : (
-                  t("list.syncing")
-                )
-              ) : (
-                // During article processing phase (we know the count)
-                syncProgress.phase === "initial" ? (
-                  t("list.initialSyncProgress", {
-                    processed: syncProgress.processedArticles,
-                    total: syncProgress.totalArticles,
-                  })
-                ) : (
-                  t("list.syncingProgress", {
-                    processed: syncProgress.processedArticles,
-                    total: syncProgress.totalArticles,
-                  })
-                )
-              )}
-            </Typography>
-          </Box>
-          <LinearProgress
-            variant={syncProgress.totalArticles > 0 ? "determinate" : "indeterminate"}
-            value={
-              syncProgress.totalArticles > 0
-                ? (syncProgress.processedArticles / syncProgress.totalArticles) * 100
-                : undefined
-            }
-            sx={{
-              backgroundColor: "rgba(255, 255, 255, 0.3)",
-              "& .MuiLinearProgress-bar": {
-                backgroundColor: "info.contrastText",
-              },
-            }}
-          />
-        </Paper>
-      )}
+      <SyncProgressBanner />
 
       {/* Content */}
       <Container
@@ -1278,8 +1367,8 @@ export default function ArticleListScreen() {
         {filteredArticles.length > 0 ? (
           // TODO: make this a stack if I want spacing between items
           <List>
-            {filteredArticles.map((article) => (
-              <ArticleItem key={article.slug} article={article} />
+            {visibleArticles.map((article) => (
+              <ArticleItem key={article.slug} article={article} readingWpm={readingWpm} />
             ))}
           </List>
         ) : (

@@ -16,8 +16,24 @@ declare module "@tanstack/react-router" {
   }
 }
 
+/**
+ * Apply the web fonts index.html preloads. A stylesheet in the page's markup
+ * would block rendering (and hold back this script) until Google answers; one
+ * added from script doesn't, and the fonts swap in when they arrive.
+ */
+function applyWebFonts() {
+  const preload = document.querySelector<HTMLLinkElement>("link[data-savr-fonts]");
+  if (!preload) return;
+  const stylesheet = document.createElement("link");
+  stylesheet.rel = "stylesheet";
+  stylesheet.href = preload.href;
+  document.head.appendChild(stylesheet);
+}
+
 // Initialize the router and render the app
 async function initApp() {
+  applyWebFonts();
+
   // Anonymous usage telemetry (no-op unless configured + consented). Fires one
   // "app open" reach/geo beacon per load; see src/utils/telemetry.ts.
   initTelemetry();

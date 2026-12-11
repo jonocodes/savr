@@ -125,4 +125,18 @@ describe("ingestUrl page sources", () => {
       `article downloaded via direct: ${PAGE_URL} (extension 0.1.5 failed (HTTP 410) -> direct ok)`
     );
   });
+
+  it.each([
+    ["an HTML page", "text/html", "<html><body><p>Story</p></body></html>", "text/html"],
+    ["a markdown file", "text/markdown", "# Story\n\nSome text.", "text/markdown"],
+  ])("writes %s's article.json once, already marked as a URL save", async (_kind, type, body, mimeType) => {
+    const storeFile = jest.fn().mockResolvedValue(undefined);
+    const source = pageSource("direct", new Response(body, { headers: { "content-type": type } }));
+
+    await ingestUrl({ storeFile } as never, PAGE_URL, jest.fn(), { pageSources: [source] });
+
+    const metadataWrites = storeFile.mock.calls.filter((call) => call[1].endsWith("/article.json"));
+    expect(metadataWrites).toHaveLength(1);
+    expect(JSON.parse(metadataWrites[0][2])).toMatchObject({ ingestSource: "url", mimeType });
+  });
 });

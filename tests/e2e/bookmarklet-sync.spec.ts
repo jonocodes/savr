@@ -304,8 +304,11 @@ test.describe("Bookmarklet Server Sync", () => {
       { html: testHtml, url: testArticleUrl }
     );
 
-    // 4. Wait for ingestion
-    await expect(page.getByText(/Syncing/i)).toBeVisible({ timeout: 60000 });
+    // 4. Wait for ingestion: the article is in Dexie. (Not the "Syncing…"
+    // status, which is only on screen for a moment after the save.)
+    await expect
+      .poll(() => getArticleFromDB(page, "dune-part-two"), { timeout: 60000 })
+      .toBeTruthy();
     await waitForOutgoingSync(page);
     console.log("✅ Ingestion and sync complete");
 

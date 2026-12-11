@@ -1,5 +1,5 @@
 import createDOMPurify from "dompurify";
-import { createArticleSanitizer, isAllowedVideoEmbed } from "./sanitize";
+import { createArticleSanitizer, isAllowedVideoEmbed, withInlineImagesSetAside } from "./sanitize";
 
 // jsdom ships without types and @types/jsdom isn't a dependency; the repo's
 // other DOM-backed tests use an untyped require for the same reason.
@@ -9,7 +9,8 @@ const { JSDOM } = require("jsdom");
 // The app's sanitizer is wired to the browser-bound DOMPurify default. In tests
 // there is no global window, so build a jsdom-backed purifier and inject it.
 const { window } = new JSDOM("", { url: "https://savr.link" });
-const sanitize = createArticleSanitizer(createDOMPurify(window));
+const purifier = createDOMPurify(window);
+const sanitize = createArticleSanitizer(purifier);
 
 describe("isAllowedVideoEmbed", () => {
   it.each([
@@ -91,5 +92,47 @@ describe("sanitizeArticleHtml", () => {
     const out = sanitize('<div>hi</div><link rel="stylesheet" href="/web.css">');
     expect(out).toContain('rel="stylesheet"');
     expect(out).toContain('href="/web.css"');
+  });
+});
+
+describe("inline images are set aside while sanitizing", () => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const plain = (html: string) =>
+    purifier.sanitize(html, {
+      ADD_TAGS: ["link", "iframe"],
+      ADD_ATTR: ["rel", "href", "allow", "allowfullscreen", "frameborder", "scrolling", "referrerpolicy"],
+    });
+
+  it.each([
+    ["an inlined image", `<p>a</p><img src="data:image/png;base64,${png}" width="1" height="1"><p>b</p>`],
+    ["single quotes", `<img alt="x" src='data:image/jpeg;base64,${png}'>`],
+    ["an event handler next to it", `<img src="data:image/png;base64,${png}" onerror="alert(1)">`],
+    ["a script with a data src", `<script src="data:image/png;base64,${png}"></script><p>ok</p>`],
+    ["an iframe with a data src", `<iframe src="data:image/svg+xml;base64,${png}"></iframe>`],
+    ["an svg image", `<img src="data:image/svg+xml;base64,${png}">`],
+    ["several images", `<img src="data:image/png;base64,${png}"><img src="data:image/webp;base64,${png}AA==">`],
+    ["a non-base64 data url (left in place)", `<img src="data:image/svg+xml;utf8,<svg></svg>">`],
+  ])("gives the same result as sanitizing directly: %s", (_case, html) => {
+    expect(sanitize(html)).toBe(plain(html));
+  });
+
+  it("passes missing HTML through to DOMPurify, as before (an article without stored content)", () => {
+    expect(sanitize(undefined as unknown as string)).toBe(plain(undefined as unknown as string));
+  });
+
+  it("leaves a token planted by the article alone (it can't know the nonce)", () => {
+    const html = `<p>SAVRplantedI0X</p><img src="data:image/png;base64,${png}">`;
+    const out = withInlineImagesSetAside(html, plain, "realnonce");
+    expect(out).toContain("SAVRplantedI0X");
+    expect(out).toContain(png);
+  });
+
+  it("hands the sanitizer short tokens instead of the payloads", () => {
+    const seen: string[] = [];
+    withInlineImagesSetAside(`<img src="data:image/png;base64,${png}">`, (light) => {
+      seen.push(light);
+      return light;
+    }, "n0nce");
+    expect(seen[0]).toBe('<img src="data:image/png;base64,SAVRn0nceI0X">');
   });
 });

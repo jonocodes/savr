@@ -1,6 +1,8 @@
 import { ArrowBack } from "@mui/icons-material";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import DiagnosticsScreen from "~/components/DiagnosticsScreen";
+import { createFileRoute, lazyRouteComponent, useNavigate } from "@tanstack/react-router";
+
+// Split out of the main bundle: only reached from Preferences.
+const DiagnosticsScreen = lazyRouteComponent(() => import("~/components/DiagnosticsScreen"));
 
 export const Route = createFileRoute("/diagnostics")({
   component: DiagnosticsPage,

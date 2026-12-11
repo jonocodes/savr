@@ -33,10 +33,22 @@ test-workers:
 test-extension:
     node --test scripts/extension-release.test.mjs
 
-# Runs real `vite build`s: the build timestamp is baked in (#68) and index.html carries the CSP (#149)
+# Runs real `vite build`s: the build timestamp is baked in (#68), index.html carries the CSP (#149), and the startup bundle stays within budget
 test-build:
     # One at a time: Vite 8 refuses to run two builds of a project at once.
-    node --test --test-concurrency=1 scripts/build-stamp.test.mjs scripts/csp-build.test.mjs
+    node --test --test-concurrency=1 scripts/build-stamp.test.mjs scripts/csp-build.test.mjs scripts/bundle-budget.test.mjs
+
+# Startup benchmark of the built app (list with N articles, 4x CPU, cold 4G); compare builds with --dist a,b
+bench-startup *args: build
+    node scripts/bench-startup.mjs {{args}}
+
+# First-sync benchmark of the built app (new device, account with N articles on an in-process Armadietto); compare builds with --dist a,b
+bench-sync *args: build
+    node scripts/bench-sync.mjs {{args}}
+
+# Save benchmark of the built app (URL with images behind a simulated proxy, then opening it); compare builds with --dist a,b
+bench-ingest *args: build
+    node scripts/bench-ingest.mjs {{args}}
 
 # AMO's rules for unlisted (self-hosted) Firefox add-ons
 lint-extension:
