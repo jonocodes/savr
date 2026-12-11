@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10
+
+- The Preferences bookmarklet works again. Since the Vite 8 upgrade, the minifier wrote its origin placeholder as a template literal, Savr no longer filled in its own address, and the bookmarklet opened a blank tab. The substitution now accepts any quote style and refuses to build a bookmarklet without the placeholder
+
 ## 2026-12-08
 
 - Savr now has a written browser support policy (README, **Browser support**): Safari/iOS 16.4+, Chrome/Edge 111+ and Firefox 114+ are supported, and iOS 15.4–16.3 (iPhone 6s, 7 and first-generation SE) is best effort. The build target in `vite.config.ts` is pinned to match, so a tooling upgrade can no longer quietly drop devices. A new CI workflow, **Old browsers**, loads every pull request's build in WebKit 16.4 and 15.4 and walks the main screens. It has already caught one regression: a regex lookbehind, which Safari only parses from 16.4, stopped the app loading on older iPhones. Lookbehind is now rejected by lint in `src/`
