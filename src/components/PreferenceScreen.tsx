@@ -69,6 +69,7 @@ import { hasGlobalPrivacyControl } from "~/utils/telemetry";
 // extractor the extension uses). The placeholder SAVR origin "__SAVR_ORIGIN__"
 // is substituted with the app's origin below.
 import savrBookmarkletSource from "../../browser-extension/youtube-transcript.js?bookmarklet";
+import { withSavrOrigin } from "~/utils/bookmarklet";
 import {
   getThemeFromCookie,
   toggleTheme,
@@ -353,9 +354,9 @@ export default function PreferencesScreen() {
   // every page: on YouTube it saves the transcript, elsewhere the page HTML.
   React.useEffect(() => {
     if (bookmarkletRef.current) {
-      bookmarkletRef.current.href = `javascript:${savrBookmarkletSource.replace(
-        '"__SAVR_ORIGIN__"',
-        JSON.stringify(window.location.origin),
+      bookmarkletRef.current.href = `javascript:${withSavrOrigin(
+        savrBookmarkletSource,
+        window.location.origin,
       )}`;
     }
   }, []);
