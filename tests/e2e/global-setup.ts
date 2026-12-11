@@ -24,7 +24,7 @@ function killPortProcess(port: number): void {
 async function waitForServer(
   url: string,
   timeoutMs: number = 10000,
-  intervalMs: number = 500
+  intervalMs: number = 100
 ): Promise<void> {
   const startTime = Date.now();
 
@@ -113,8 +113,7 @@ export default async function globalSetup(config: FullConfig) {
     }
   });
 
-  // Wait a moment for process to start, then verify with health check
-  await new Promise((resolve) => setTimeout(resolve, 2000));
+  // waitForServer polls until it answers (refused connections are retried).
 
   console.log("Waiting for Armadietto to respond...");
   try {
@@ -161,8 +160,7 @@ export default async function globalSetup(config: FullConfig) {
     }
   });
 
-  // Wait a moment for process to start, then verify with health check
-  await new Promise((resolve) => setTimeout(resolve, 2000));
+  // waitForServer polls until it answers (refused connections are retried).
 
   console.log("Waiting for content server to respond...");
   try {

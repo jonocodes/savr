@@ -24,6 +24,7 @@
   - The offline cache no longer downloads the README screenshots on install (6 MB → 1.8 MB)
   - Saving downloads images four at a time instead of one by one, keeps PNG and GIF images that are already small enough as downloaded instead of re-encoding them (GIFs now keep their animation), writes `article.json` once instead of twice, no longer waits 0.75 s on every save to look for the browser extension, and closes the dialog 0.3 s after the save instead of 1.5 s
   - The Diagnostics screen no longer leaves a sync listener behind on each visit, and the app log is trimmed without counting it on every write
+- The e2e suite runs in about half the time (285 s → 138 s locally): the sync helpers now wait for the event they need instead of a timeout or the next 10 s sync tick, local runs use up to 6 workers, video is recorded only in CI, and global setup no longer sleeps before polling its servers
 
 ## 2026-12-08
 

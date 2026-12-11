@@ -170,6 +170,16 @@ Key settings in `playwright.config.ts`:
 - Headless browser args for stability: `--disable-gpu`, `--disable-dev-shm-usage`, `--no-sandbox`
 - `VITE_CORS_PROXY` set to empty string for direct localhost fetches
 - Global setup/teardown manages test servers
+- Workers: 2 in CI; locally half the cores, from 2 to 6 (one storage user each)
+- Video is recorded on failure only in CI; locally pass `--video=on` or use the trace
+
+The sync helpers in `tests/e2e/utils/remotestorage-helper.ts` wait for events,
+not time: `waitForRemoteStorageSync` ends when articles are there or the app has
+finished its first reconcile (a `progress` event with `isSyncing: false` in
+`window.__savrDiag`); `waitForOutgoingSync` returns at once when nothing is
+queued to push, else on `sync-done`; `triggerRemoteStorageSync` queues the
+`/savr/` folder so RS re-checks the server immediately instead of at the next
+10 s tick. Prefer these (or a condition on the page) to `waitForTimeout`.
 
 ## Common Development Tasks
 
