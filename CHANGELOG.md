@@ -2,6 +2,7 @@
 
 ## 2026-12-30
 
+- Saving a URL writes the article's metadata (`article.json`) once instead of twice (#187). The second write could race sync's upload of the first and lose to a storage conflict, leaving the first version on every device: an HTML save then said it came from the bookmarklet, with the raw `Content-Type` header (`text/html; charset=utf-8`) as its type
 - An article saved on another device (say, on desktop, then opened on your phone) now shows its thumbnail and reading info in the list straight away, instead of the placeholder image and "(content missing)" until you refresh or switch views. Sync adds the row as soon as the article's metadata arrives, a moment before its content and thumbnail, and the row only looked for them once. It now picks them up when they arrive
 - The bookmarklet in **Preferences** works again. Since the Vite 8 update its link opened the page you were saving with `/__SAVR_ORIGIN__/` appended (a 404) instead of opening Savr, because the minifier changed how the placeholder for Savr's address is quoted
 
