@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Test Article with Image</title>
+    <meta name="author" content="Image Author">
+</head>
+<body>
+    <article>
+        <header>
+            <h1>Test Article with Image</h1>
+            <p class="byline">By Image Author</p>
+        </header>
+        <p>This article has one local image, large enough to become its thumbnail, so tests can check that a synced article's thumbnail shows up in the list.</p>
+        <img src="/input/sample-image/header-transparent.png" alt="Savr header" width="882" height="288">
+        <p>The unique keyword "ImageArticle" appears here so tests can recognise the content. A little more text keeps Readability from discarding the page as too short to be an article, which it does for very small documents.</p>
+        <p>Thumbnails are written to resources/thumbnail.webp.data, which another device fetches after the article's metadata.</p>
+    </article>
+</body>
+</html>

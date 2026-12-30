@@ -1,11 +1,11 @@
 import { Article } from "../../../lib/src/models";
 import BaseClient from "remotestoragejs/release/types/baseclient";
 import { db } from "../db";
-import { deleteArticleStorage, init } from "../sync/storage";
+import { deleteArticleStorage } from "../sync/storage";
 import { buildProxiedUrl, getCorsProxyValue, safeLocalStorage } from "../net/corsProxy";
-import { getFilePathMetadata, getFilePathThumbnail } from "../../../lib/src/lib";
+import { getFilePathMetadata } from "../../../lib/src/lib";
 import { markDirty } from "./publicExport";
-import { recordLog, errorMessage } from "../logging";
+import { recordLog } from "../logging";
 import { createFetchGovernor, GovernorError } from "../net/fetchGovernor";
 import { createDexieOutcomeStore } from "../net/fetchGovernorStore";
 import {
@@ -247,27 +247,3 @@ export async function imageToDataUrl(blob: Blob): Promise<string> {
 //   );
 // }
 
-export async function loadThumbnail(slug: string): Promise<string> {
-  try {
-    // Try to load the thumbnail from storage
-    const storage = await init();
-    if (storage && storage.client) {
-      const thumbnailPath = getFilePathThumbnail(slug);
-      // Use local cache only for fast thumbnail loading
-      const file = (await storage.client.getFile(thumbnailPath, false)) as { data: string };
-
-      if (file && file.data) {
-        return file.data;
-      }
-    }
-  } catch (error) {
-    console.warn(`Failed to load thumbnail for ${slug}:`, error);
-    recordLog("warn", "thumbnail", `Failed to load thumbnail for ${slug}`, {
-      slug,
-      error: errorMessage(error),
-    });
-  }
-
-  // Fallback to static image
-  return "/static/article_bw.webp";
-}

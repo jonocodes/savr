@@ -56,7 +56,6 @@ import { trackCapture, trackCaptureFailed } from "~/utils/telemetry";
 import {
   removeArticle,
   patchArticleMetadata,
-  loadThumbnail,
   proxyHealth,
 } from "~/utils/article/tools";
 import { proxyProblemSummary } from "~/utils/net/proxyHealth";
@@ -66,12 +65,13 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Article } from "../../lib/src/models";
 import { useSnackbar } from "notistack";
 import { isDebugMode } from "~/config/environment";
-import { generateInfoForCard, formatReadTime, getFilePathContent, getFilePathPdf, getFilePathImage, mimeToExt } from "../../lib/src/lib";
+import { generateInfoForCard, formatReadTime, getFilePathContent, getFilePathPdf, getFilePathImage, getFilePathThumbnail, mimeToExt } from "../../lib/src/lib";
 import { useReadingWpm, bootstrapReadingSpeedIfUnseeded } from "../utils/readingSpeed";
 import { getAfterExternalSaveFromCookie } from "~/utils/cookies";
 import { AFTER_EXTERNAL_SAVE_ACTIONS, AfterExternalSaveAction } from "~/utils/cookies";
 import { shouldShowWelcome } from "../config/environment";
 import { useSyncProgress } from "~/hooks/useSyncProgress";
+import { useCachedFile, useCachedFileExists } from "~/hooks/useCachedFile";
 import { useFailureReport } from "~/hooks/useFailureReport";
 import { errorMessage } from "~/utils/logging";
 import { normalizeUrl } from "~/utils/net/url";
@@ -157,61 +157,29 @@ const sampleArticleUrls = [
   "https://cdn.jsdelivr.net/gh/jonocodes/stashcast@main/docs/header-transparent.png",
 ];
 
+function articleContentPath(article: Article): string {
+  if (article.mimeType === "application/pdf") return getFilePathPdf(article.slug);
+  if (article.mimeType?.startsWith("image/")) {
+    return getFilePathImage(article.slug, mimeToExt[article.mimeType] || "jpg");
+  }
+  return getFilePathContent(article.slug);
+}
+
 function ArticleItem({ article }: { article: Article }) {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const readingWpm = useReadingWpm();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-  const [thumbnailSrc, setThumbnailSrc] = useState<string>("/static/article_bw.webp");
-  const [contentExists, setContentExists] = useState<boolean>(true);
 
   const storage = useRemoteStorage();
 
   const { enqueueSnackbar } = useSnackbar();
 
-  useEffect(() => {
-    const loadThumbnailData = async () => {
-      try {
-        const thumbnailData = await loadThumbnail(article.slug);
-        setThumbnailSrc(thumbnailData);
-      } catch (error) {
-        console.warn(`Failed to load thumbnail for ${article.slug}:`, error);
-        // Keep the fallback image
-      }
-    };
-
-    // TODO: load these lazily perhaps so it does not grind to a halt
-
-    loadThumbnailData();
-  }, [article.slug]);
-
-  useEffect(() => {
-    const checkContentExists = async () => {
-      if (!storage.client) return;
-
-      try {
-        // Check the appropriate file based on mimeType
-        let contentPath: string;
-        if (article.mimeType === "application/pdf") {
-          contentPath = getFilePathPdf(article.slug);
-        } else if (article.mimeType?.startsWith("image/")) {
-          const extension = mimeToExt[article.mimeType] || "jpg";
-          contentPath = getFilePathImage(article.slug, extension);
-        } else {
-          contentPath = getFilePathContent(article.slug);
-        }
-        // maxAge: false = local cache only; without it every rendered row
-        // fires a network GET against the RemoteStorage server.
-        const file = (await storage.client.getFile(contentPath, false)) as { data: string | ArrayBuffer } | null;
-        setContentExists(!!(file && file.data));
-      } catch (error) {
-        console.warn(`Failed to check content for ${article.slug}:`, error);
-        setContentExists(false);
-      }
-    };
-
-    checkContentExists();
-  }, [article.slug, article.mimeType, storage.client]);
+  // Both can arrive after the row: a row synced from another device mounts as
+  // soon as its article.json does, before sync has fetched the rest.
+  const contentExists = useCachedFileExists(articleContentPath(article)) !== false;
+  const thumbnail = useCachedFile(getFilePathThumbnail(article.slug));
+  const thumbnailSrc = typeof thumbnail === "string" ? thumbnail : "/static/article_bw.webp";
 
   const openMenu = (event: React.MouseEvent<HTMLElement>) => {
     event.stopPropagation(); // Prevent the ListItem click from firing

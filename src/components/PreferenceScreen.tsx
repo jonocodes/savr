@@ -66,8 +66,7 @@ import { getDefaultCorsProxy, getExtensionUrls, isTelemetryConfigured } from "~/
 import { hasGlobalPrivacyControl } from "~/utils/telemetry";
 // The Savr bookmarklet, assembled at build time by the minify-bookmarklet Vite
 // plugin around browser-extension/youtube-transcript.js (the same YouTube
-// extractor the extension uses). The placeholder SAVR origin "__SAVR_ORIGIN__"
-// is substituted with the app's origin below.
+// extractor the extension uses). Its placeholder origin is substituted below.
 import savrBookmarkletSource from "../../browser-extension/youtube-transcript.js?bookmarklet";
 import {
   getThemeFromCookie,
@@ -353,9 +352,11 @@ export default function PreferencesScreen() {
   // every page: on YouTube it saves the transcript, elsewhere the page HTML.
   React.useEffect(() => {
     if (bookmarkletRef.current) {
-      bookmarkletRef.current.href = `javascript:${savrBookmarkletSource.replace(
-        '"__SAVR_ORIGIN__"',
-        JSON.stringify(window.location.origin),
+      // The minifier may requote the placeholder or fold it into a longer
+      // literal, so replace the bare token; an origin has no quotes to escape.
+      bookmarkletRef.current.href = `javascript:${savrBookmarkletSource.replaceAll(
+        "__SAVR_ORIGIN__",
+        window.location.origin,
       )}`;
     }
   }, []);
