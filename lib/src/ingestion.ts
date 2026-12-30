@@ -630,13 +630,15 @@ export async function convertToWebP(blob: Blob): Promise<Blob> {
 // }
 
 /**
- * Optional caller-supplied metadata that overrides what Readability derives.
- * Used by the advanced "Save raw content" form so the user can set the title/
- * author explicitly rather than relying on extraction.
+ * Optional caller-supplied metadata that overrides what Readability derives:
+ * the title/author from the advanced "Save raw content" form, and how and
+ * what was saved when the caller knows better (a URL save of a text file).
  */
 export type IngestOverrides = {
   title?: string | null;
   author?: string | null;
+  ingestSource?: string;
+  mimeType?: string;
 };
 
 export type IngestOptions = {
@@ -735,6 +737,8 @@ export function readabilityToArticle(
   if (overrides?.author != null && overrides.author.trim() !== "") {
     article.author = overrides.author.trim();
   }
+  if (overrides?.ingestSource) article.ingestSource = overrides.ingestSource;
+  if (overrides?.mimeType) article.mimeType = overrides.mimeType;
 
   return [article, content];
 }
@@ -1271,7 +1275,7 @@ export async function ingestUrl(
         contentTypeHeader,
         url,
         sendMessage,
-        undefined,
+        { ingestSource: "url", mimeType },
         options
       );
       article = result.article;
@@ -1290,7 +1294,7 @@ export async function ingestUrl(
         "text/html",
         url,
         sendMessage,
-        undefined,
+        { ingestSource: "url", mimeType },
         options
       );
       article = result.article;
@@ -1303,9 +1307,6 @@ export async function ingestUrl(
     } else {
       throw new Error(`No handler for content type ${contentTypeHeader}`);
     }
-
-    article.ingestSource = "url";
-    article.mimeType = mimeType;
   } catch (error) {
     console.error(error);
     recordLog("error", "ingest", `Failed to process article`, {
@@ -1316,13 +1317,6 @@ export async function ingestUrl(
     // (unsupported content type vs. proxy down vs. parse failure, etc.)
     throw error instanceof Error ? error : new Error(String(error));
   }
-
-  // Save article metadata with updated ingestSource="url" (overwrites the one saved by ingestHtml)
-  await storageClient?.storeFile(
-    "application/json",
-    getFilePathMetadata(article.slug),
-    JSON.stringify(article, null, 2)
-  );
 
   const imageMessage =
     totalImages > 0
