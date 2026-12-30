@@ -36,6 +36,13 @@ because NixOS paths confuse Playwright's host-requirement probe.
 If you are *not* using flox, follow the NixOS note in the repo-root `AGENTS.md`
 (drive `playwright-core` with the nix-store Chromium via `executablePath`).
 
+Specs run in Chromium only by default. To run one in Firefox too (flox ships
+the matching build), opt in with an env var:
+
+```bash
+PW_FIREFOX=1 node scripts/run-e2e.js tests/e2e/smoke.spec.ts --project=firefox
+```
+
 ### Test Infrastructure
 
 The e2e tests use a global setup (`tests/e2e/global-setup.ts`) that starts:
@@ -156,6 +163,8 @@ rm -f tests/e2e/.test-env.json
 | `extension-save.spec.ts` | Loads `browser-extension/` into Chromium and saves a fixture page end to end, incl. images downloaded by the extension | Launches its own persistent context; Firefox packaging checked via `web-ext lint` |
 | `multi-browser-sync.spec.ts` | Add/delete propagation across two browser contexts (manual sync trigger) | Active |
 | `multi-browser-archive-sync.spec.ts` | Deletion, metadata-edit, and archive-state sync across contexts | Active |
+| `content-missing-after-ingest.spec.ts` | A row synced from another device (its article.json lands before its content and thumbnail) picks up both without a reload: no "(content missing)", real thumbnail. Uses `test_data/input/test-article-with-image/` | Active |
+| `content-missing-tab-save.spec.ts` | An extension-style save into a new tab, with a Savr list tab already open: neither tab shows "(content missing)" | Active |
 | `natural-sync.spec.ts` | Background-interval sync with no manual trigger | Active |
 | `incremental-sync.spec.ts` | Local articles preserved across reload | Active |
 | `sync-no-loop.spec.ts` | Regression: reconcile must not re-fire after sync settles | Contains intentional 20s wait |

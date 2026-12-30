@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30
+
+- An article saved on another device (say, on desktop, then opened on your phone) now shows its thumbnail and reading info in the list straight away, instead of the placeholder image and "(content missing)" until you refresh or switch views. Sync adds the row as soon as the article's metadata arrives, a moment before its content and thumbnail, and the row only looked for them once. It now picks them up when they arrive
+- The bookmarklet in **Preferences** works again. Since the Vite 8 update its link opened the page you were saving with `/__SAVR_ORIGIN__/` appended (a 404) instead of opening Savr, because the minifier changed how the placeholder for Savr's address is quoted
+
 ## 2026-12-08
 
 - Savr now has a written browser support policy (README, **Browser support**): Safari/iOS 16.4+, Chrome/Edge 111+ and Firefox 114+ are supported, and iOS 15.4–16.3 (iPhone 6s, 7 and first-generation SE) is best effort. The build target in `vite.config.ts` is pinned to match, so a tooling upgrade can no longer quietly drop devices. A new CI workflow, **Old browsers**, loads every pull request's build in WebKit 16.4 and 15.4 and walks the main screens. It has already caught one regression: a regex lookbehind, which Safari only parses from 16.4, stopped the app loading on older iPhones. Lookbehind is now rejected by lint in `src/`

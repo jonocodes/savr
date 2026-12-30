@@ -69,10 +69,11 @@ export default defineConfig({
       },
     },
 
-    // {
-    //   name: "firefox",
-    //   use: { ...devices["Desktop Firefox"] },
-    // },
+    // Opt-in (PW_FIREFOX=1 ... --project=firefox) so the default run stays
+    // chromium-only. An env var rather than argv: workers reload this file.
+    ...(process.env.PW_FIREFOX
+      ? [{ name: "firefox", use: { ...devices["Desktop Firefox"], connectOptions } }]
+      : []),
 
     // {
     //   name: "webkit",
